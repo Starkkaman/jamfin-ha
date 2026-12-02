@@ -60,6 +60,7 @@ class FakeJamfin:
         self.pings = 0
         self.ws_connects = 0
         self.art_requests: list[str] = []
+        self.allowed_art: set[str] = set()  # proxy paths of browsed pictures
         self.jellyfin_requests: list[str] = []
         self.cancelled: list[str] = []
         self.unpaired: list[str] = []
@@ -233,7 +234,9 @@ class FakeJamfin:
             return _error(401, "unauthorized")
         self.art_requests.append(request.path_qs)
         images = (self.state.get("media") or {}).get("images") or {}
-        if not any(ref.get("proxy") == request.path_qs for ref in images.values()):
+        if request.path_qs not in self.allowed_art and not any(
+            ref.get("proxy") == request.path_qs for ref in images.values()
+        ):
             return _error(404, "not_found")
         return web.Response(body=PNG, content_type="image/png")
 
@@ -290,7 +293,7 @@ class FakeJamfin:
             if self.command_results[name] is None:
                 return  # never answer (client timeout)
             result = self.command_results[name]
-        elif name in ("play_media", "go_home") and (
+        elif name in ("play_media", "go_home", "play_item", "movienight_start") and (
             (self.state.get("app") or {}).get("state") == "background"
         ):
             # Foreground rule (PROTOCOL.md 9.3, Q4)

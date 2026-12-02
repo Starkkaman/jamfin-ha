@@ -36,6 +36,11 @@ BUTTONS = (
     JamfinButtonEntityDescription(
         key="go_home", translation_key="go_home", required_command="go_home"
     ),
+    JamfinButtonEntityDescription(
+        key="start_movie_night",
+        translation_key="start_movie_night",
+        required_command="movienight_start",
+    ),
 )
 
 

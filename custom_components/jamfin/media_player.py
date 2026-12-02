@@ -2,21 +2,30 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from datetime import datetime
+import re
 from typing import Any
 
 from homeassistant.components.media_player import (
+    BrowseError,
+    BrowseMedia,
+    MediaClass,
     MediaPlayerDeviceClass,
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
     MediaPlayerState,
     MediaType,
+    SearchError,
+    SearchMedia,
+    SearchMediaQuery,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import JamfinConfigEntry
-from .const import CONF_MEDIA_PLAYER
+from .const import CONF_MEDIA_PLAYER, DOMAIN
 from .entity import JamfinEntity, async_send_command
 from .models import ImageRef, Media
 
@@ -30,6 +39,9 @@ _FEATURES_BY_COMMAND = {
     "next_chapter": MediaPlayerEntityFeature.NEXT_TRACK,
     "previous_chapter": MediaPlayerEntityFeature.PREVIOUS_TRACK,
     "play_media": MediaPlayerEntityFeature.PLAY_MEDIA,
+    "play_item": MediaPlayerEntityFeature.PLAY_MEDIA,
+    "browse": MediaPlayerEntityFeature.BROWSE_MEDIA,
+    "search": MediaPlayerEntityFeature.SEARCH_MEDIA,
 }
 _STATES = {
     "playing": MediaPlayerState.PLAYING,
@@ -42,6 +54,31 @@ _CONTENT_TYPES = {
     "trailer": MediaType.VIDEO,
     "preshow": MediaType.VIDEO,
 }
+
+# Media browser (PROTOCOL.md 9.4): Jamfin item kind -> (media class, content type)
+_BROWSE_KINDS: dict[str, tuple[MediaClass, str]] = {
+    "film": (MediaClass.MOVIE, MediaType.MOVIE),
+    "series": (MediaClass.TV_SHOW, MediaType.TVSHOW),
+    "season": (MediaClass.SEASON, MediaType.SEASON),
+    "episode": (MediaClass.EPISODE, MediaType.EPISODE),
+    "video": (MediaClass.VIDEO, MediaType.VIDEO),
+    "channel": (MediaClass.CHANNEL, MediaType.CHANNEL),
+    "person": (MediaClass.DIRECTORY, "person"),
+    "collection": (MediaClass.DIRECTORY, "collection"),
+    "folder": (MediaClass.DIRECTORY, "directory"),
+}
+# The picture a browser tile shows, by kind (first one present)
+_THUMB_ORDER = {
+    "episode": ("thumb", "poster"),
+    "channel": ("logo",),
+    "video": ("thumb", "poster"),
+}
+BROWSE_PAGE = 200
+_BROWSE_ART_MAX = 2000
+_ITEM = "item:"
+_CHANNEL = "channel:"
+_PAGE_SEP = "@"
+_ID_RE = re.compile(r"^[A-Za-z0-9~-]{1,80}$")
 
 
 async def async_setup_entry(
@@ -66,6 +103,8 @@ class JamfinMediaPlayer(JamfinEntity, MediaPlayerEntity):
         """Initialise."""
         super().__init__(entry)
         self._attr_unique_id = f"{self.jamfin.jamfin_id}_media_player"
+        # Browser tiles: "<kind>/<id>" -> the TV's picture (direct URL + art proxy path)
+        self._browse_art: OrderedDict[str, ImageRef] = OrderedDict()
 
     @property
     def available(self) -> bool:
@@ -207,8 +246,172 @@ class JamfinMediaPlayer(JamfinEntity, MediaPlayerEntity):
         """Previous chapter (-10 s without chapters, like the remote)."""
         await async_send_command(self.jamfin, "previous_chapter")
 
+    def _offers(self, command: str) -> bool:
+        capabilities = self.jamfin.capabilities
+        return capabilities is not None and command in capabilities.commands
+
     async def async_play_media(
         self, media_type: MediaType | str, media_id: str, **kwargs: Any
     ) -> None:
-        """Play a Jellyfin item; ``media_id`` is its id."""
-        await async_send_command(self.jamfin, "play_media", {"jellyfin_item_id": media_id.strip()})
+        """Play a browsed item (``item:``, ``channel:``, ``series/`` ids) or a Jellyfin id."""
+        media_id = media_id.strip()
+        channel = media_id.startswith(_CHANNEL)
+        if media_id.startswith((_ITEM, _CHANNEL)):
+            item_id = media_id.split(":", 1)[1]
+        elif media_id.startswith("series/"):
+            item_id = media_id.split("/", 1)[1]
+        else:
+            item_id = media_id
+        if not self._offers("play_item"):
+            # A TV before API v1.1: Jellyfin ids through play_media (Jamfin must be on screen)
+            await async_send_command(self.jamfin, "play_media", {"jellyfin_item_id": item_id})
+            return
+        if not _ID_RE.match(item_id):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_media",
+                translation_placeholders={"media_id": media_id},
+            )
+        args: dict[str, Any] = {"id": item_id}
+        if channel:
+            args["channel"] = True
+        await async_send_command(self.jamfin, "play_item", args)
+
+    # ------------------------------------------------------------------ media browser
+
+    async def async_browse_media(
+        self,
+        media_content_type: MediaType | str | None = None,
+        media_content_id: str | None = None,
+    ) -> BrowseMedia:
+        """Browse the active profile's library on the TV (PROTOCOL.md 9.4)."""
+        path, _, start_text = (media_content_id or "").partition(_PAGE_SEP)
+        start = int(start_text) if start_text.isdigit() else 0
+        try:
+            data = await async_send_command(
+                self.jamfin, "browse", {"path": path, "start": start, "limit": BROWSE_PAGE}
+            )
+        except HomeAssistantError as err:
+            raise self._library_error(BrowseError, err) from err
+        children = [self._browse_item(item) for item in _items(data)]
+        total = data.get("total")
+        if isinstance(total, int) and start + BROWSE_PAGE < total:
+            children.append(
+                BrowseMedia(
+                    media_class=MediaClass.DIRECTORY,
+                    media_content_id=f"{path}{_PAGE_SEP}{start + BROWSE_PAGE}",
+                    media_content_type="directory",
+                    title=f"More ({start + BROWSE_PAGE + 1}-{total})",
+                    can_play=False,
+                    can_expand=True,
+                )
+            )
+        title = data.get("title") if isinstance(data.get("title"), str) else "Jamfin"
+        return BrowseMedia(
+            media_class=MediaClass.DIRECTORY,
+            media_content_id=media_content_id or "",
+            media_content_type="directory",
+            title=title,
+            can_play=False,
+            can_expand=True,
+            children=children,
+            children_media_class=_children_class(children),
+        )
+
+    async def async_search_media(self, query: SearchMediaQuery) -> SearchMedia:
+        """Search films, series, episodes, people and collections on the TV."""
+        text = (query.search_query or "").strip()[:100]
+        if not text:
+            return SearchMedia(result=[])
+        try:
+            data = await async_send_command(self.jamfin, "search", {"query": text})
+        except HomeAssistantError as err:
+            raise self._library_error(SearchError, err) from err
+        results = [self._browse_item(item) for item in _items(data)]
+        if query.media_filter_classes:
+            results = [r for r in results if r.media_class in query.media_filter_classes]
+        return SearchMedia(result=results)
+
+    def _library_error[E: HomeAssistantError](
+        self, cls: type[E], err: HomeAssistantError
+    ) -> E | HomeAssistantError:
+        """Give a private profile its own message; pass other errors through."""
+        if (err.translation_placeholders or {}).get("code") == "private":
+            return cls(
+                translation_domain=DOMAIN,
+                translation_key="library_private",
+                translation_placeholders={"name": self.jamfin.name},
+            )
+        return err
+
+    def _browse_item(self, item: dict[str, Any]) -> BrowseMedia:
+        kind = item.get("kind") if isinstance(item.get("kind"), str) else "folder"
+        media_class, content_type = _BROWSE_KINDS.get(kind, (MediaClass.VIDEO, MediaType.VIDEO))
+        item_id = item.get("id") if isinstance(item.get("id"), str) else None
+        path = item.get("path") if isinstance(item.get("path"), str) else None
+        playable = item.get("playable") is True and item_id is not None
+        if path is not None:
+            content_id = path
+        elif kind == "channel":
+            content_id = f"{_CHANNEL}{item_id}"
+        else:
+            content_id = f"{_ITEM}{item_id}"
+        title = str(item.get("title") or "")
+        if isinstance(year := item.get("year"), int) and kind in ("film", "series"):
+            title = f"{title} ({year})"
+        elif isinstance(subtitle := item.get("subtitle"), str) and kind in ("episode", "channel"):
+            title = f"{subtitle} · {title}" if subtitle else title
+        return BrowseMedia(
+            media_class=media_class,
+            media_content_id=content_id,
+            media_content_type=content_type,
+            title=title,
+            can_play=playable,
+            can_expand=path is not None,
+            thumbnail=self._thumbnail(kind, content_type, item_id, item.get("images")),
+        )
+
+    def _thumbnail(
+        self, kind: str, content_type: str, item_id: str | None, images: Any
+    ) -> str | None:
+        """Return a media_player_proxy URL (the TV's key never reaches the browser)."""
+        if item_id is None or not isinstance(images, dict):
+            return None
+        for image_kind in _THUMB_ORDER.get(kind, ("poster", "thumb")):
+            ref = images.get(image_kind)
+            if not isinstance(ref, dict):
+                continue
+            url = ref.get("url") if isinstance(ref.get("url"), str) else None
+            proxy = ref.get("proxy") if isinstance(ref.get("proxy"), str) else None
+            if url is None and proxy is None:
+                continue
+            image_id = f"{image_kind}/{item_id}"
+            self._browse_art[image_id] = ImageRef(url=url, proxy=proxy)
+            self._browse_art.move_to_end(image_id)
+            while len(self._browse_art) > _BROWSE_ART_MAX:
+                self._browse_art.popitem(last=False)
+            return self.get_browse_image_url(content_type, item_id, image_id)
+        return None
+
+    async def async_get_browse_image(
+        self,
+        media_content_type: MediaType | str,
+        media_content_id: str,
+        media_image_id: str | None = None,
+    ) -> tuple[bytes | None, str | None]:
+        """Fetch a browser tile: direct Jellyfin URL, the TV's proxy as fallback."""
+        if media_image_id is None or (ref := self._browse_art.get(media_image_id)) is None:
+            return None, None
+        if (fetched := await self.jamfin.async_fetch_image(ref)) is None:
+            return None, None
+        return fetched
+
+
+def _items(data: dict[str, Any]) -> list[dict[str, Any]]:
+    items = data.get("items")
+    return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+
+
+def _children_class(children: list[BrowseMedia]) -> MediaClass:
+    classes = {child.media_class for child in children}
+    return classes.pop() if len(classes) == 1 else MediaClass.DIRECTORY

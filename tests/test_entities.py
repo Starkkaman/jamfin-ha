@@ -317,8 +317,8 @@ async def test_track_selects(
                 ATTR_MEDIA_CONTENT_ID: "5d6e7f8091a2b3c4d5e6f708192a3b4c",
                 ATTR_MEDIA_CONTENT_TYPE: "movie",
             },
-            "play_media",
-            {"jellyfin_item_id": "5d6e7f8091a2b3c4d5e6f708192a3b4c"},
+            "play_item",
+            {"id": "5d6e7f8091a2b3c4d5e6f708192a3b4c"},
         ),
     ],
 )
@@ -353,10 +353,10 @@ async def test_play_item_and_seek_actions(
         },
         blocking=True,
     )
-    assert fake_jamfin.commands[-1]["command"] == "play_media"
+    assert fake_jamfin.commands[-1]["command"] == "play_item"
     assert fake_jamfin.commands[-1]["args"] == {
-        "jellyfin_item_id": "5d6e7f80-91a2-b3c4-d5e6-f708192a3b4c",
-        "start_position": 0.0,
+        "id": "5d6e7f80-91a2-b3c4-d5e6-f708192a3b4c",
+        "start_ticks": 0,
     }
     await hass.services.async_call(
         DOMAIN,

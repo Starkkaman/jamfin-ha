@@ -5,6 +5,10 @@ The contract between **Jamfin TV** (the server, running on the TV) and the Home 
 answers folded in the same day (Q2 privacy, Q3 TLS, Q4 background commands, Q5 foreground service, Q11 colours are
 closed, see section 17).
 
+**API v1.1 (2026-12-02, Jamfin TV 0.8.6 / beta 0.8.0-beta10.6, jamfin-ha 0.2.0):** additive. `api_minor: 1` in
+`/info` and `hello`; the `library` feature; the commands `browse`, `search`, `play_item` and `movienight_start`
+(section 9.4); the `private` error code; the art proxy also serves pictures `browse` / `search` returned.
+
 Agreed between the JamFin Agent and the Home Assistant session; additions from Starkkaman (images, colours) included.
 Where this draft decides something the brief left open, it says so under **Decision** with the reason.
 
@@ -227,6 +231,7 @@ Public identity only: no profile, no media, nothing about what plays.
   "model": "Example TV 4K",
   "app_version": "0.5.0-beta5",
   "api": 1,
+  "api_minor": 1,
   "api_versions": [1],
   "pairing": "available"
 }
@@ -335,6 +340,7 @@ message is one JSON text frame with a `type`. Binary frames are refused (close 1
 {
   "type": "hello",
   "api": 1,
+  "api_minor": 1,
   "server_time": "2026-11-12T20:15:00.004Z",
   "client_id": "c_7hq2w9",
   "device": {
@@ -345,10 +351,11 @@ message is one JSON text frame with a `type`. Binary frames are refused (close 1
   },
   "capabilities": {
     "commands": ["play", "pause", "toggle", "stop", "seek", "next_chapter", "previous_chapter",
-                 "skip_segment", "set_audio_track", "set_subtitle_track", "play_media", "go_home"],
+                 "skip_segment", "set_audio_track", "set_subtitle_track", "play_media", "go_home",
+                 "browse", "search", "play_item", "movienight_start"],
     "events": ["preshow", "movienight", "movienight_winner", "credits_started", "item_finished",
                "next_up", "chapter_changed", "segment_started"],
-    "features": ["images", "colors"]
+    "features": ["images", "colors", "library"]
   },
   "heartbeat": { "ping_interval": 20, "pong_timeout": 10, "idle_timeout": 60 },
   "limits": { "max_message_bytes": 16384, "commands_per_second": 10 }
@@ -356,7 +363,7 @@ message is one JSON text frame with a `type`. Binary frames are refused (close 1
 ```
 
 `capabilities.features` lists optional parts the client may build entities for: `images`, `colors`,
-`disc_relay` (from beta 5b, section 11). A client MUST NOT assume a feature that isn't listed.
+`disc_relay` (from beta 5b, section 11), `library` (v1.1: `browse` / `search` / `play_item`, section 9.4). A client MUST NOT assume a feature that isn't listed.
 
 ### 6.2 Client → server
 
@@ -632,7 +639,9 @@ An object keyed by kind; **a kind is absent when the item has no such image**. E
   from Jellyfin (with the active profile's session; the token stays on the TV) and streams it back with
   `Content-Type` as received, `Cache-Control: private, max-age=3600`, max 5 MB. **It only serves ids that appeared in
   `media.images` within the last 20 items** (anything else answers `not_found`), so a client key can't be used to
-  browse the library.
+  browse the library. **v1.1:** it also serves the pictures that `browse` / `search` returned (the last 2000), for
+  the media browser's tiles; never for a private profile (those commands answer `private`), and the list is cleared
+  on a profile change or a switch to private.
 - `chapter` changes with `chapters.current`: a new `state` with the new chapter's image is pushed on every chapter
   change (it's a field change like any other).
 
@@ -853,6 +862,7 @@ command within **10 s** (`timeout` otherwise); clients SHOULD time out after 15 
 | `not_in_foreground` | Needs Jamfin on screen (Android blocks activity starts from the background). |
 | `busy` | The player is (re)starting: ladder step, track switch restarting a transcode, item loading. Retry later. |
 | `rate_limited` | Over `limits.commands_per_second` (burst 20). |
+| `private` | v1.1: `browse` / `search` while the active profile is private (section 7.7): no titles are shared. |
 | `timeout` | Not done within 10 s. |
 | `internal` | Bug. |
 
@@ -917,9 +927,64 @@ Details:
 - **`go_home`**: `GoHome` (pop to Main, Home section). Closes an open player like HOME inside the app does. With
   Jamfin in the background: `not_in_foreground`.
 
-Later (not in v1's beta 5 list, reserved names): `open_item` (`DisplayContent`: open an item's page),
+Later (reserved names): `open_item` (`DisplayContent`: open an item's page),
 `play_preshow` (the film with its pre-show). **Volume is not Jamfin's** (the TV / Control Freak own it) and will not
 be added here.
+
+### 9.4 Library and movie night (v1.1, Jamfin TV 0.8.6)
+
+Offered when `hello.capabilities.commands` lists them (and `features` lists `library`). Rate limits as every
+command (10/s, burst 20). They answer from the **signed-in profile's catalog** (the same one Jamfin's screens use).
+
+| Command | args | Result `data` | Errors |
+|---|---|---|---|
+| `browse` | `{path?, start?, limit?}` (`path` default `""` = root, `start` default 0, `limit` 1..200, default 50) | `{path, title, start, total, items}` | `invalid_args`, `not_found`, `no_profile`, `private` |
+| `search` | `{query, limit?}` (`query` 1..100 chars, `limit` per group 1..25, default 10) | `{query, items}` | `invalid_args`, `no_profile`, `private` |
+| `play_item` | `{id, resume?, start_ticks?, channel?}` | `{action, id}` | `not_found`, `not_available`, `invalid_args`, `no_profile`, `not_in_foreground` |
+| `movienight_start` | `{theme?}` | `{action, theme_applied}` | `no_profile`, `not_in_foreground` |
+
+**Paths** (`browse`): `""` → the root folders `continue` (Continue watching), `nextup` (Next up), `recent` (Recently
+added, newest first), `movies`, `shows`, `collections`, `livetv` (only when the server has Live TV), `mylist` (only
+when the profile has My list). `movies` / `shows` list the profile's libraries as `library/<id>` folders, or that
+library's items directly when there is one. Deeper: `library/<id>` (paged by the server, A–Z), `series/<id>`
+(seasons), `season/<seriesId>/<seasonId>` (episodes), `collection/<libraryId or ->/<id>`, `person/<id>` (their
+films and series). Any other path is `invalid_args`; a path the profile doesn't have is `not_found`. `total` is the
+size of the whole listing; page with `start`.
+
+**Items** (`browse` and `search`):
+
+```json
+{ "id": "4f1c2d3e4a5b6c7d8e9f0a1b2c3d4e5f", "kind": "film", "title": "Paper Lantern", "subtitle": null,
+  "year": 1994, "playable": true, "path": null, "is_disc": false,
+  "images": { "poster": { "url": "http://192.168.1.20:8096/Items/4f1c…/Images/Primary?tag=…&maxHeight=720",
+                          "proxy": "/api/v1/art/poster/4f1c2d3e4a5b6c7d8e9f0a1b2c3d4e5f" } } }
+```
+
+- `kind`: `film` | `series` | `season` | `episode` | `video` | `person` | `collection` | `channel` | `folder`.
+- `playable`: what `play_item` takes (films, episodes, videos, series = their next up, channels). `path`: what
+  `browse` takes to open it (folders, series, seasons, people, collections), else `null`. A series has both.
+- `images`: `poster`, `thumb` (the episode still or the Thumb), `backdrop`, `logo` (channels); the shape of
+  section 7.4 (`url` without a token, `proxy` used exactly as given). Folders have none.
+- `search` returns films, series, episodes, people and collections, in that order, at most `limit` of each.
+- **Privacy:** with the active profile private (section 7.7) both answer `private` and share nothing.
+
+**`play_item`**: `id` from `browse` / `search`. `resume` (default true) = the profile's resume point; `resume:
+false` = from the start; `start_ticks` = a Jellyfin tick position (10 000 000 per second; not together with
+`resume: true`). `channel: true` = `id` is a Live TV channel (`browse livetv`): its live playback. A series plays
+its next up (else its first episode): `not_available` when there is none; seasons, people and collections are
+`invalid_args`. A disc item opens its film page (`action: "opened_page"`), as `play_media`. Unlike `play_media`,
+**Jamfin is brought to the front first** when it is in the background (an activity start, as the Watch Next deep
+links); the command waits up to 7 s for Jamfin and a profile, then answers `not_in_foreground` if Android didn't let
+it come forward, `no_profile` if the profile picker shows. `id` in the result = the item that plays.
+
+**`movienight_start`**: opens movie night's lobby through the app's own entry (the profile menu's route), on top of
+Home (an open player closes, as with `go_home`). `action`: `opened_lobby` | `already_open`. Brought to the front as
+`play_item`. `theme` is accepted for later: in 0.8.6 the host picks tonight's theme in the lobby
+(`theme_applied: false`).
+
+**Selects** need no new state: `tracks.audio` / `tracks.subtitle` with `audio_selected` / `subtitle_selected`, and
+`chapters.list` with `chapters.current` (section 7.2) are what a client shows; a chapter is picked with `seek` to
+its `start`.
 
 ---
 
@@ -1044,6 +1109,8 @@ Beta 4 (`docs/beta4-ha.md` in Jamfin) connects **out** to HA with a long-lived a
 ## 15. Versioning
 
 - The API major is in the path (`/api/v1/`), in TXT `api`, in `/info` (`api`, `api_versions`) and in `hello.api`.
+- **`api_minor`** (in `/info` and `hello`, from Jamfin TV 0.8.6) counts additive revisions of v1: absent = 0, `1` =
+  section 9.4. Clients still go by `hello.capabilities`, not by the number.
 - **Additive changes stay v1:** new fields, new event types, new commands, new optional args, new enum values, new
   `features`. Clients MUST ignore unknown fields and events and treat unknown enum values as unknown. A client
   SHOULD check `hello.capabilities` before offering a command or entity.

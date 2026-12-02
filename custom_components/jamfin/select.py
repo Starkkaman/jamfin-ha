@@ -13,7 +13,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import JamfinConfigEntry
 from .const import DOMAIN
 from .entity import JamfinEntity, async_add_gated_entities, async_send_command
-from .models import Track, Tracks
+from .models import Chapters, Track, Tracks
 
 PARALLEL_UPDATES = 1
 
@@ -25,7 +25,8 @@ class JamfinSelectEntityDescription(SelectEntityDescription):
     """Describes a track select."""
 
     required_command: str
-    subtitles: bool
+    subtitles: bool = False
+    chapters: bool = False
 
 
 SELECTS = (
@@ -40,6 +41,12 @@ SELECTS = (
         translation_key="subtitle_track",
         required_command="set_subtitle_track",
         subtitles=True,
+    ),
+    JamfinSelectEntityDescription(
+        key="chapter",
+        translation_key="chapter",
+        required_command="seek",
+        chapters=True,
     ),
 )
 
@@ -61,8 +68,18 @@ async def async_setup_entry(
 ) -> None:
     """Set up the track selects."""
     async_add_gated_entities(
-        entry, SELECTS, lambda d: JamfinTrackSelect(entry, d), async_add_entities
+        entry,
+        SELECTS,
+        lambda d: JamfinChapterSelect(entry, d) if d.chapters else JamfinTrackSelect(entry, d),
+        async_add_entities,
     )
+
+
+def chapter_options(chapters: Chapters) -> dict[str, int]:
+    """Label -> chapter index; blank or duplicate names get the chapter number."""
+    bases = [c.name or f"Chapter {i + 1}" for i, c in enumerate(chapters.items)]
+    counts = Counter(bases)
+    return {(base if counts[base] == 1 else f"{base} ({i + 1})"): i for i, base in enumerate(bases)}
 
 
 class JamfinTrackSelect(JamfinEntity, SelectEntity):
@@ -116,3 +133,47 @@ class JamfinTrackSelect(JamfinEntity, SelectEntity):
         index = options[option]
         args = {"off": True} if index is None else {"index": index}
         await async_send_command(self.jamfin, self.entity_description.required_command, args)
+
+
+class JamfinChapterSelect(JamfinEntity, SelectEntity):
+    """Chapter of the open player; picking one seeks to its start."""
+
+    entity_description: JamfinSelectEntityDescription
+
+    def _chapters(self) -> Chapters | None:
+        state = self.jamfin_state
+        chapters = state.chapters if state is not None else None
+        return chapters if chapters is not None and chapters.items else None
+
+    @property
+    def available(self) -> bool:
+        """Only while the open item has chapters."""
+        return super().available and self._chapters() is not None
+
+    @property
+    def options(self) -> list[str]:
+        """Chapter names."""
+        return list(chapter_options(chapters)) if (chapters := self._chapters()) else []
+
+    @property
+    def current_option(self) -> str | None:
+        """The chapter the position is in."""
+        if (chapters := self._chapters()) is None or chapters.current is None:
+            return None
+        for label, index in chapter_options(chapters).items():
+            if index == chapters.current:
+                return label
+        return None
+
+    async def async_select_option(self, option: str) -> None:
+        """Seek to the chapter's start."""
+        chapters = self._chapters()
+        options = chapter_options(chapters) if chapters else {}
+        if chapters is None or option not in options:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_chapter",
+                translation_placeholders={"option": option},
+            )
+        start = chapters.items[options[option]].start
+        await async_send_command(self.jamfin, "seek", {"position": float(start)})

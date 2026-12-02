@@ -20,6 +20,9 @@
       },
       "go_home": {
         "default": "mdi:home"
+      },
+      "start_movie_night": {
+        "default": "mdi:popcorn"
       }
     },
     "event": {
@@ -53,6 +56,9 @@
       },
       "subtitle_track": {
         "default": "mdi:subtitles"
+      },
+      "chapter": {
+        "default": "mdi:format-list-numbered"
       }
     },
     "sensor": {
@@ -95,6 +101,9 @@
     },
     "seek": {
       "service": "mdi:fast-forward"
+    },
+    "start_movie_night": {
+      "service": "mdi:popcorn"
     }
   }
 }

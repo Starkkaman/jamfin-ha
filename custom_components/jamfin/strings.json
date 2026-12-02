@@ -106,6 +106,9 @@
       },
       "go_home": {
         "name": "Go home"
+      },
+      "start_movie_night": {
+        "name": "Start movie night"
       }
     },
     "event": {
@@ -151,6 +154,9 @@
       },
       "subtitle_track": {
         "name": "Subtitles"
+      },
+      "chapter": {
+        "name": "Chapter"
       }
     },
     "sensor": {
@@ -312,12 +318,24 @@
     },
     "unknown_track": {
       "message": "Unknown track \"{option}\"."
+    },
+    "command_private": {
+      "message": "The active profile on {name} keeps its library private from Home Assistant (Tell Home Assistant what's playing is off)."
+    },
+    "library_private": {
+      "message": "The active profile on {name} keeps its library private from Home Assistant (Tell Home Assistant what's playing is off)."
+    },
+    "unknown_media": {
+      "message": "{media_id} is not something Jamfin can play."
+    },
+    "unknown_chapter": {
+      "message": "{option} is not a chapter of what is playing."
     }
   },
   "services": {
     "play_item": {
       "name": "Play item",
-      "description": "Plays a Jellyfin item in Jamfin on the TV. Jamfin has to be on screen. A disc (ISO / Blu-ray) item opens its film page instead.",
+      "description": "Plays a Jellyfin item in Jamfin on the TV, bringing Jamfin to the front first (Jamfin TV 0.8.6 or later; older versions need Jamfin on screen). A series plays its next episode; a disc (ISO / Blu-ray) item opens its film page instead.",
       "fields": {
         "config_entry_id": {
           "name": "TV",
@@ -344,6 +362,20 @@
         "position": {
           "name": "Position",
           "description": "Position in seconds."
+        }
+      }
+    },
+    "start_movie_night": {
+      "name": "Start movie night",
+      "description": "Opens movie night's lobby in Jamfin on the TV (Jamfin TV 0.8.6 or later).",
+      "fields": {
+        "config_entry_id": {
+          "name": "TV",
+          "description": "The Jamfin TV."
+        },
+        "theme": {
+          "name": "Theme",
+          "description": "Tonight's theme. Reserved: this Jamfin version opens the lobby and lets the host pick the theme there."
         }
       }
     }

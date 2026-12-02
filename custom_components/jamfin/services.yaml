@@ -33,3 +33,11 @@ seek:
           step: 1
           unit_of_measurement: s
           mode: box
+start_movie_night:
+  fields:
+    config_entry_id: *config_entry_id
+    theme:
+      required: false
+      example: "Heist night"
+      selector:
+        text:
