@@ -182,6 +182,16 @@ class ImageRef:
     proxy: str | None
 
 
+def image_ref(data: Any) -> ImageRef | None:
+    """Parse one ``{url, proxy}`` picture; ``None`` when absent or empty."""
+    if not isinstance(data, Mapping):
+        return None
+    url, proxy = _str(data.get("url")), _str(data.get("proxy"))
+    if url is None and proxy is None:
+        return None
+    return ImageRef(url=url, proxy=proxy)
+
+
 @dataclass(frozen=True, slots=True)
 class FilmColors:
     """``media.colors``."""
@@ -352,6 +362,10 @@ class Chapters:
             current = None
         return cls(items=tuple(items), current=current)
 
+    def as_list(self) -> list[dict[str, Any]]:
+        """Attribute form: every chapter's start (seconds) and name."""
+        return [{"start": c.start, "name": c.name} for c in self.items]
+
     @property
     def current_chapter(self) -> Chapter | None:
         """The chapter the position is in."""
@@ -405,11 +419,13 @@ class Preview:
 
 @dataclass(frozen=True, slots=True)
 class NightFilm:
-    """A film in movie night's matchup (no title or id for a private profile)."""
+    """A film in movie night's matchup (no title, id or poster for a private profile)."""
 
     id: str | None
     title: str | None
     year: int | None
+    # API v1.3: the TV's poster for the film (served by its art proxy while it is on screen)
+    poster: ImageRef | None = None
 
     @classmethod
     def from_dict(cls, data: Any, *, private: bool) -> NightFilm | None:
@@ -419,7 +435,10 @@ class NightFilm:
         if private:
             return cls(id=None, title=None, year=None)
         return cls(
-            id=_str(data.get("id")), title=_str(data.get("title")), year=_int(data.get("year"))
+            id=_str(data.get("id")),
+            title=_str(data.get("title")),
+            year=_int(data.get("year")),
+            poster=image_ref(data.get("poster")),
         )
 
     def as_dict(self) -> dict[str, Any]:

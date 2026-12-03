@@ -15,6 +15,11 @@ closed, see section 17).
 (section 9.5); the `not_now` error code. Also documented: `player.preview` (section 7.2, additive since Jamfin TV
 0.8.7).
 
+**API v1.3 (2026-12-03, Jamfin TV 0.9.2 / beta 0.9.0-beta11.2, jamfin-ha 0.4.0):** additive. `api_minor: 3`; a
+`poster` per movie night film (section 7.8); `position`, `runtime` and `played` on library items (section 9.4); the
+command `movienight_themes` (section 9.5); the `intermission` segment kind (section 7.2) and the `intermission`
+event (section 8, Jamfin TV Beta only, sent since beta 0.9.0-beta11 and documented now).
+
 Agreed between the JamFin Agent and the Home Assistant session; additions from Starkkaman (images, colours) included.
 Where this draft decides something the brief left open, it says so under **Decision** with the reason.
 
@@ -591,7 +596,9 @@ Assistant what's playing" off (section 7.7). Clients MUST accept all three forms
 ```
 
 - `kind`: `intro` | `recap` | `credits` | `preview` | `commercial` (Jellyfin Intro / Recap / Outro / Preview /
-  Commercial; Outro is called `credits` here).
+  Commercial; Outro is called `credits` here) | `intermission` (v1.3, Jamfin TV Beta's Cinema extras: the
+  intermission card is up and holds the film; `start` = `end` = the position it paused at, `action` `ask`;
+  `skip_segment` ends the break and the film goes on, `{skipped: "intermission"}`).
 - `action`: the profile's setting for that type: `ask` | `skip` | `off` (`SegmentAction`). With `skip` the
   segment is usually skipped within a frame, so HA mostly sees `ask` and `off` segments.
 
@@ -725,7 +732,9 @@ shows it. Snapshot keys are always present (values may be `null`).
   "round": 1, "round_name": "Quarter-finals", "match_number": 2, "matches_in_round": 4,
   "players": [ { "name": "Ana", "emoji": "🦊", "colour": "#f08a2c", "picked": 2, "of": 2, "away": false, "host": true } ],
   "match": { "a": { "id": "5d6e7f8091a2b3c4d5e6f708192a3b4c", "title": "Paper Lantern", "year": 1994 },
-             "b": { "id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "title": "The Glass Orchard", "year": 2003 },
+             "b": { "id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "title": "The Glass Orchard", "year": 2003,
+                    "poster": { "url": "http://192.0.2.5:8096/Items/0a1b…/Images/Primary?tag=…&maxHeight=300",
+                                "proxy": "/api/v1/art/poster/0a1b2c3d4e5f60718293a4b5c6d7e8f9" } },
              "voted": ["Ana"], "winner": null, "votes_a": null, "votes_b": null, "coin_flip": null },
   "champion": null,
   "join_url": "http://192.0.2.10:8090/j/EXAMPLETOKEN"
@@ -745,7 +754,12 @@ shows it. Snapshot keys are always present (values may be `null`).
   during the countdown. `round` / `round_name` / `match_number` / `matches_in_round` describe it.
 - `join_url`: the phones' join address. **It holds the night's random token: anyone on the LAN with it can join.
   Keep it off public dashboards, logs, history exports and notifications.**
-- Private profile (section 7.7): film `id`, `title` and `year` are `null` (players and phase stay); no events.
+- `poster` (v1.3, on `match.a`, `match.b` and `champion`): the film's poster in the shape of section 7.4 (`url`
+  without a token, `proxy` served by the art proxy while the film is in the snapshot), or `null`. Home Assistant
+  re-serves it from its own URL (jamfin-ha: `matchup.a.poster`, `matchup.b.poster`, `champion.poster` on the movie
+  night sensor), never with a Jellyfin token.
+- Private profile (section 7.7): film `id`, `title`, `year` and `poster` are `null` (players and phase stay); the art
+  proxy serves none of the night's posters; no events.
 
 ---
 
@@ -778,6 +792,7 @@ shows it. Snapshot keys are always present (values may be `null`).
 | `item_finished` | An item ends as watched (Jamfin reports Stopped at the runtime) | event entity + device trigger |
 | `segment_started` | The position enters any media segment (naturally or by seek) | device trigger only |
 | `chapter_changed` | `chapters.current` changes | device trigger only |
+| `intermission` | v1.3 (Jamfin TV Beta only, Cinema extras): the intermission card comes up (`start`) or the film goes on (`end`) | event entity + device trigger |
 
 **Decisions:**
 - **`segment_started` yes, `segment_ended` no.** The end is ambiguous (skipped, seeked out, item closed), and the
@@ -849,6 +864,17 @@ the end). Fired at most once per item and play-through; seeking back before the 
 `reason`: `completed` (played to the end) | `advanced` (auto-advance or OK on the countdown) | `skipped_credits`
 | `still_watching_stop` (Stop on "Still watching?"). Leaving early (BACK/EXIT before the end) is **not**
 `item_finished`; it shows as `player.state: stopped`. Pre-show items never fire it.
+
+`intermission` (v1.3, Jamfin TV Beta; listed in `hello.capabilities.events` only there):
+
+```json
+{ "type": "event", "event": "intermission", "at": "2026-12-03T21:02:00.000Z", "state_seq": 812,
+  "data": { "jellyfin_item_id": "5d6e7f8091a2b3c4d5e6f708192a3b4c", "title": "Paper Lantern", "phase": "start",
+            "position_ms": 3604000, "break_minutes": 10 } }
+```
+
+`phase`: `start` (the card is up; `break_minutes` is the planned break) | `end` (OK or `skip_segment` resumed the
+film; `break_minutes` is the break actually taken). While the card is up, `segment` is the `intermission` segment (section 7.2).
 
 `segment_started`:
 
@@ -1036,6 +1062,10 @@ size of the whole listing; page with `start`.
   `browse` takes to open it (folders, series, seasons, people, collections), else `null`. A series has both.
 - `images`: `poster`, `thumb` (the episode still or the Thumb), `backdrop`, `logo` (channels); the shape of
   section 7.4 (`url` without a token, `proxy` used exactly as given). Folders have none.
+- v1.3: `position` (seconds: the profile's resume point, `null` when there is none or the item is played),
+  `runtime` (seconds, or `null`) and `played` (bool, `false` for folders). `continue` (Continue watching) leaves disc
+  (ISO / Blu-ray) items out, as the TV's home row does; `play_item` with `resume` true/false plays them from the
+  resume point or the start.
 - `search` returns films, series, episodes, people and collections, in that order, at most `limit` of each.
 - **Privacy:** with the active profile private (section 7.7) both answer `private` and share nothing.
 
@@ -1084,6 +1114,13 @@ in use. Settings apply only while the night is in its lobby (`already_open` past
 button does. A local trailer plays as a **preview** (`player.preview`, section 7.2: no `playing`, so no playing scene);
 a YouTube trailer opens the YouTube app (outside Jamfin). Matchups only (`not_now`), needs Jamfin on screen
 (`not_in_foreground`); `not_available` when the film has no trailer. Result `{action: "playing"|"youtube", side}`.
+
+**`movienight_themes`** `{}` (v1.3, Jamfin TV 0.9.2): the themes `movienight_start {theme}` accepts, as the lobby
+offers them for the signed-in profile: "Anything" and the built-in themes, or the profile's category themes when it
+has categories set up; with a night open, that night's list. Result `{themes: [{id, name, title, group}], current}`:
+`id` for `movienight_start`, `name` the chip label (e.g. "Anything"), `title` the theme's full name, `group` the
+lobby's section or `null`; `current` the open night's theme id, else `null`. Needs a profile (`no_profile`), not
+Jamfin on screen.
 
 ---
 
@@ -1209,7 +1246,8 @@ Beta 4 (`docs/beta4-ha.md` in Jamfin) connects **out** to HA with a long-lived a
 
 - The API major is in the path (`/api/v1/`), in TXT `api`, in `/info` (`api`, `api_versions`) and in `hello.api`.
 - **`api_minor`** (in `/info` and `hello`, from Jamfin TV 0.8.6) counts additive revisions of v1: absent = 0, `1` =
-  section 9.4, `2` = sections 7.8 and 9.5. Clients still go by `hello.capabilities`, not by the number.
+  section 9.4, `2` = sections 7.8 and 9.5, `3` = posters, resume points, `movienight_themes` and `intermission`.
+  Clients still go by `hello.capabilities`, not by the number.
 - **Additive changes stay v1:** new fields, new event types, new commands, new optional args, new enum values, new
   `features`. Clients MUST ignore unknown fields and events and treat unknown enum values as unknown. A client
   SHOULD check `hello.capabilities` before offering a command or entity.

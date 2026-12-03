@@ -33,6 +33,7 @@ from .const import (
 from .models import Capabilities, Hello, JamfinState
 from .services import async_setup_services
 from .triggers import derive_transitions
+from .views import JamfinArtView
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -51,8 +52,9 @@ type JamfinConfigEntry = ConfigEntry[JamfinClient]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the integration's actions."""
+    """Register the integration's actions and its art view."""
     async_setup_services(hass)
+    hass.http.register_view(JamfinArtView())
     return True
 
 
@@ -81,6 +83,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JamfinConfigEntry) -> bo
         sw_version=data.get(CONF_APP_VERSION),
     )
     client.ha_device_id = device.id
+    client.entry_id = entry.entry_id
     client.on_hello = partial(_async_on_hello, hass, entry, device.id)
     client.on_address_changed = partial(_async_on_address_changed, hass, entry)
     client.on_auth_failed = partial(entry.async_start_reauth, hass)

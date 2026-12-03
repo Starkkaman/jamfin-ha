@@ -7,11 +7,18 @@ from typing import TYPE_CHECKING, Any
 import probatio
 
 from homeassistant.const import ATTR_CONFIG_ENTRY_ID
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.helpers import config_validation as cv, service
 
 from .const import DOMAIN, MOVIENIGHT_CONTROLS, MOVIENIGHT_RATINGS
 from .entity import async_send_command
+from .models import image_ref
 
 if TYPE_CHECKING:
     from . import JamfinConfigEntry
@@ -21,9 +28,14 @@ SERVICE_SEEK = "seek"
 SERVICE_START_MOVIE_NIGHT = "start_movie_night"
 SERVICE_MOVIENIGHT_CONTROL = "movienight_control"
 SERVICE_MOVIENIGHT_TRAILER = "movienight_trailer"
+SERVICE_BROWSE = "browse"
 
 ATTR_JELLYFIN_ITEM_ID = "jellyfin_item_id"
 ATTR_START_POSITION = "start_position"
+ATTR_FROM_START = "from_start"
+ATTR_PATH = "path"
+ATTR_START = "start"
+ATTR_LIMIT = "limit"
 ATTR_POSITION = "position"
 ATTR_THEME = "theme"
 ATTR_PICKS_PER_PLAYER = "picks_per_player"
@@ -49,13 +61,45 @@ JELLYFIN_ID = probatio.All(
 )
 POSITION = probatio.All(probatio.Coerce(float), probatio.Range(min=0))
 
-PLAY_ITEM_SCHEMA = probatio.Schema(
+PLAY_ITEM_SCHEMA = probatio.All(
+    probatio.Schema(
+        {
+            probatio.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
+            probatio.Required(ATTR_JELLYFIN_ITEM_ID): JELLYFIN_ID,
+            probatio.Optional(ATTR_START_POSITION): POSITION,
+            # true = from the beginning, false = the profile's resume point (the default)
+            probatio.Optional(ATTR_FROM_START): cv.boolean,
+        }
+    ),
+    cv.has_at_most_one_key(ATTR_START_POSITION, ATTR_FROM_START),
+)
+BROWSE_SCHEMA = probatio.Schema(
     {
         probatio.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
-        probatio.Required(ATTR_JELLYFIN_ITEM_ID): JELLYFIN_ID,
-        probatio.Optional(ATTR_START_POSITION): POSITION,
+        probatio.Optional(ATTR_PATH, default=""): probatio.All(cv.string, probatio.Length(max=200)),
+        probatio.Optional(ATTR_START, default=0): probatio.All(
+            probatio.Coerce(int), probatio.Range(min=0)
+        ),
+        probatio.Optional(ATTR_LIMIT, default=50): probatio.All(
+            probatio.Coerce(int), probatio.Range(min=1, max=200)
+        ),
     }
 )
+# What jamfin.browse passes on of each item (PROTOCOL.md 9.4; position / runtime / played: v1.3)
+BROWSE_ITEM_KEYS = (
+    "id",
+    "kind",
+    "title",
+    "subtitle",
+    "year",
+    "playable",
+    "path",
+    "is_disc",
+    "position",
+    "runtime",
+    "played",
+)
+BROWSE_IMAGE_KINDS = ("poster", "thumb", "backdrop")
 SEEK_SCHEMA = probatio.Schema(
     {
         probatio.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
@@ -104,12 +148,54 @@ async def _async_play_item(call: ServiceCall) -> None:
         args: dict[str, Any] = {"id": item_id}
         if ATTR_START_POSITION in call.data:
             args["start_ticks"] = round(call.data[ATTR_START_POSITION] * 10_000_000)
+        elif ATTR_FROM_START in call.data:
+            # Resume / Play from start (play_item's resume, API v1.1)
+            args["resume"] = not call.data[ATTR_FROM_START]
         await async_send_command(client, "play_item", args)
         return
     args = {ATTR_JELLYFIN_ITEM_ID: item_id}
     if ATTR_START_POSITION in call.data:
         args[ATTR_START_POSITION] = call.data[ATTR_START_POSITION]
+    elif call.data.get(ATTR_FROM_START):
+        args[ATTR_START_POSITION] = 0
     await async_send_command(client, "play_media", args)
+
+
+async def _async_browse(call: ServiceCall) -> ServiceResponse:
+    """One page of the TV's library (``browse``), pictures as Home Assistant URLs."""
+    client = _entry(call).runtime_data
+    data = await async_send_command(
+        client,
+        "browse",
+        {
+            ATTR_PATH: call.data[ATTR_PATH],
+            ATTR_START: call.data[ATTR_START],
+            ATTR_LIMIT: call.data[ATTR_LIMIT],
+        },
+    )
+    raw_items = data.get("items")
+    items: list[dict[str, Any]] = []
+    for raw in raw_items if isinstance(raw_items, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        item: dict[str, Any] = {key: raw.get(key) for key in BROWSE_ITEM_KEYS}
+        images = raw.get("images") if isinstance(raw.get("images"), dict) else {}
+        item_id = raw.get("id") if isinstance(raw.get("id"), str) else None
+        for kind in BROWSE_IMAGE_KINDS:
+            ref = image_ref(images.get(kind))
+            item[kind] = (
+                client.remember_browse_art(kind, item_id, ref)
+                if item_id is not None and ref is not None
+                else None
+            )
+        items.append(item)
+    return {
+        "path": data.get("path"),
+        "title": data.get("title"),
+        "start": data.get("start"),
+        "total": data.get("total"),
+        "items": items,
+    }
 
 
 async def _async_start_movie_night(call: ServiceCall) -> None:
@@ -142,6 +228,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
         DOMAIN, SERVICE_PLAY_ITEM, _async_play_item, schema=PLAY_ITEM_SCHEMA
     )
     hass.services.async_register(DOMAIN, SERVICE_SEEK, _async_seek, schema=SEEK_SCHEMA)
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_BROWSE,
+        _async_browse,
+        schema=BROWSE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
     hass.services.async_register(
         DOMAIN,
         SERVICE_START_MOVIE_NIGHT,

@@ -20,6 +20,35 @@ play_item:
           step: 1
           unit_of_measurement: s
           mode: box
+    from_start:
+      required: false
+      example: true
+      selector:
+        boolean:
+browse:
+  fields:
+    config_entry_id: *config_entry_id
+    path:
+      required: false
+      example: "continue"
+      selector:
+        text:
+    start:
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 100000
+          mode: box
+    limit:
+      required: false
+      default: 50
+      selector:
+        number:
+          min: 1
+          max: 200
+          mode: box
 seek:
   fields:
     config_entry_id: *config_entry_id

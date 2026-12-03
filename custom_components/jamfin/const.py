@@ -39,6 +39,8 @@ MOMENT_EVENTS: Final = (
     "credits_started",
     "next_up",
     "item_finished",
+    # API v1.3 documents it; only Jamfin TV Beta sends it (Cinema extras)
+    "intermission",
 )
 # Protocol events that are device triggers / bus events only (too frequent for the entity)
 TRIGGER_ONLY_EVENTS: Final = ("segment_started", "chapter_changed")
@@ -79,7 +81,8 @@ MOVIENIGHT_CONTROLS: Final = (
     "end",
 )
 MOVIENIGHT_RATINGS: Final = ("any", "G", "PG", "PG-13", "R", "NC-17")
-SEGMENT_KINDS: Final = ("intro", "recap", "credits", "preview", "commercial")
+# "intermission" (API v1.3): Jamfin TV Beta's intermission card holds the film (start = end)
+SEGMENT_KINDS: Final = ("intro", "recap", "credits", "preview", "commercial", "intermission")
 APP_STATES: Final = ("foreground", "background")
 PRIVATE: Final = "private"
 
@@ -87,6 +90,10 @@ FEATURE_IMAGES: Final = "images"
 FEATURE_COLORS: Final = "colors"
 FEATURE_DISC_RELAY: Final = "disc_relay"
 FEATURE_MOVIENIGHT: Final = "movienight"
+
+# HA-proxied pictures (movie night posters, jamfin.browse tiles)
+ART_VIEW_URL: Final = "/api/jamfin/{entry_id}/art/{kind}/{item_id}"
+ART_BROWSE_MAX: Final = 500
 
 IMAGE_KINDS: Final = ("poster", "backdrop", "thumb", "logo", "banner", "chapter")
 

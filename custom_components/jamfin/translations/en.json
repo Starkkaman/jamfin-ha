@@ -78,6 +78,7 @@
       "credits_started": "Credits started",
       "next_up": "Next up shown",
       "item_finished": "Item finished",
+      "intermission": "Intermission started or ended",
       "segment_started": "Media segment started",
       "chapter_changed": "Chapter changed",
       "started_playing": "Started playing",
@@ -126,7 +127,8 @@
               "movienight_round": "Movie night matchup opened",
               "credits_started": "Credits started",
               "next_up": "Next up shown",
-              "item_finished": "Item finished"
+              "item_finished": "Item finished",
+              "intermission": "Intermission"
             }
           }
         }
@@ -247,6 +249,7 @@
           "credits": "Credits",
           "preview": "Preview",
           "commercial": "Commercial",
+          "intermission": "Intermission",
           "none": "None"
         },
         "state_attributes": {
@@ -421,6 +424,32 @@
         "start_position": {
           "name": "Start position",
           "description": "Seconds from the start. Leave empty to resume where the profile stopped; 0 starts from the beginning."
+        },
+        "from_start": {
+          "name": "From start",
+          "description": "On: play from the beginning. Off: resume where the profile stopped (the default). Don't combine with a start position."
+        }
+      }
+    },
+    "browse": {
+      "name": "Browse",
+      "description": "Returns one page of the TV's library as the Jamfin profile sees it, such as Continue watching (path \"continue\"), with each item's resume position, runtime and pictures served by Home Assistant.",
+      "fields": {
+        "config_entry_id": {
+          "name": "TV",
+          "description": "The Jamfin TV."
+        },
+        "path": {
+          "name": "Path",
+          "description": "A folder's path from an earlier response; empty for the root (continue, nextup, recent, movies, shows, collections, livetv, mylist)."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Index of the first item."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "Items per page (1 to 200)."
         }
       }
     },

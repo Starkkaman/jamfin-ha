@@ -61,7 +61,7 @@ async def test_movie_night_private(hass: HomeAssistant, fake_jamfin: FakeJamfin)
     state["profile"] = "private"
     await _push(hass, fake_jamfin, state)
     attrs = hass.states.get(NIGHT).attributes
-    assert attrs["matchup"]["a"] == {"id": None, "title": None, "year": None}
+    assert attrs["matchup"]["a"] == {"id": None, "title": None, "year": None, "poster": None}
     assert len(attrs["players"]) == 2
 
 

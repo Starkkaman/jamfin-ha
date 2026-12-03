@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -25,7 +25,10 @@ from .const import (
     SEGMENT_KINDS,
 )
 from .entity import JamfinEntity, async_add_gated_entities
-from .models import FilmColors, JamfinState
+from .models import FilmColors, JamfinState, NightFilm
+
+if TYPE_CHECKING:
+    from .client import JamfinClient
 
 PARALLEL_UPDATES = 0
 
@@ -40,6 +43,8 @@ class JamfinSensorEntityDescription(SensorEntityDescription):
 
     value_fn: Callable[[JamfinState], StateType]
     attrs_fn: Callable[[JamfinState], dict[str, Any]] | None = None
+    # Attributes that need the client too (HA art URLs, the fetched theme list)
+    client_attrs_fn: Callable[[JamfinState, JamfinClient], dict[str, Any]] | None = None
     required_feature: str | None = None
 
 
@@ -157,6 +162,29 @@ def _movie_night_attrs(state: JamfinState) -> dict[str, Any]:
     }
 
 
+def _night_film(client: JamfinClient, film: NightFilm | None) -> dict[str, Any] | None:
+    """Return a film with ``poster``: its Home Assistant URL (API v1.3), else ``None``."""
+    if film is None:
+        return None
+    return {**film.as_dict(), "poster": client.night_poster_url(film.id, film.poster)}
+
+
+def _movie_night_client_attrs(state: JamfinState, client: JamfinClient) -> dict[str, Any]:
+    """Posters (HA-proxied, no Jellyfin token) and the themes ``start_movie_night`` accepts."""
+    attrs: dict[str, Any] = {"themes": list(client.themes or [])}
+    night = state.movienight
+    if night is None:
+        return attrs
+    if night.match is not None:
+        attrs["matchup"] = {
+            **night.match.as_dict(),
+            "a": _night_film(client, night.match.a),
+            "b": _night_film(client, night.match.b),
+        }
+    attrs["champion"] = _night_film(client, night.champion)
+    return attrs
+
+
 def _colors(state: JamfinState) -> FilmColors | None:
     return state.media.colors if state.media is not None else None
 
@@ -228,6 +256,7 @@ SENSORS: tuple[JamfinSensorEntityDescription, ...] = (
         options=list(MOVIENIGHT_PHASES),
         value_fn=_movie_night,
         attrs_fn=_movie_night_attrs,
+        client_attrs_fn=_movie_night_client_attrs,
         required_feature=FEATURE_MOVIENIGHT,
     ),
     JamfinSensorEntityDescription(
@@ -253,8 +282,9 @@ class JamfinSensor(JamfinEntity, SensorEntity):
     """A Jamfin sensor."""
 
     entity_description: JamfinSensorEntityDescription
-    # The movie night join address holds the night's token: never in the recorder's history
-    _unrecorded_attributes = frozenset({"join_url"})
+    # The movie night join address holds the night's token: never in the recorder's history.
+    # The theme list is static and long: not recorded either.
+    _unrecorded_attributes = frozenset({"join_url", "themes"})
 
     @property
     def native_value(self) -> StateType:
@@ -266,8 +296,12 @@ class JamfinSensor(JamfinEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Extra attributes."""
-        if self.entity_description.attrs_fn is None:
+        description = self.entity_description
+        if description.attrs_fn is None:
             return None
         if (state := self.jamfin_state) is None:
             return None
-        return self.entity_description.attrs_fn(state)
+        attrs = description.attrs_fn(state)
+        if description.client_attrs_fn is not None:
+            attrs |= description.client_attrs_fn(state, self.jamfin)
+        return attrs

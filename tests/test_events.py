@@ -57,6 +57,7 @@ async def test_event_entity(hass: HomeAssistant, fake_jamfin: FakeJamfin) -> Non
         "credits_started",
         "next_up",
         "item_finished",
+        "intermission",
     ]
 
     first = state.state

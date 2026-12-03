@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
 import contextlib
 from datetime import timedelta
 import itertools
 import json
 import random
+import secrets
 import time
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import aiohttp
 
@@ -27,6 +30,8 @@ from .api import (
     fetch_image,
 )
 from .const import (
+    ART_BROWSE_MAX,
+    ART_VIEW_URL,
     BACKOFF_JITTER,
     BACKOFF_RESET_AFTER,
     BACKOFF_STEPS,
@@ -144,6 +149,13 @@ class JamfinClient:
         self._pong_deadline: float | None = None
         self._outage_logged = False
         self._direct_art_blocked_until = 0.0
+        # HA-side art (API v1.3): a per-run token for /api/jamfin/<entry>/art/... (never the TV's
+        # key or a Jellyfin token), the tiles jamfin.browse handed out, movie night's theme list
+        self.entry_id: str | None = None
+        self.art_token = secrets.token_urlsafe(32)
+        self._browse_art: OrderedDict[str, ImageRef] = OrderedDict()
+        self.themes: list[dict[str, Any]] | None = None
+        self._themes_task: asyncio.Task[None] | None = None
 
     # ------------------------------------------------------------------ listeners
 
@@ -209,6 +221,8 @@ class JamfinClient:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
         self._task = None
+        if self._themes_task is not None and not self._themes_task.done():
+            self._themes_task.cancel()
         self._set_disconnected()
 
     @callback
@@ -464,6 +478,15 @@ class JamfinClient:
         new = JamfinState.from_dict(raw)
         previous = self.state if self.connected else None
         self.state = new
+        if previous is None or new.private or new.profile_id != previous.profile_id:
+            # Browsed tiles belong to the profile that browsed; never kept for a private one
+            self._browse_art.clear()
+        if (
+            previous is None
+            or new.profile_id != previous.profile_id
+            or (new.movienight is not None and previous.movienight is None)
+        ):
+            self._async_schedule_themes()
         if not self.connected:
             self._set_connected()
         for listener in list(self._state_listeners):
@@ -559,7 +582,79 @@ class JamfinClient:
         message_text = error.get("message")
         raise JamfinCommandError(code, message_text if isinstance(message_text, str) else None)
 
+    # ------------------------------------------------------------------ movie night themes
+
+    @callback
+    def _async_schedule_themes(self) -> None:
+        """Fetch movie night's themes (API v1.3): on connect, a profile change, a night opening."""
+        if self.capabilities is None or "movienight_themes" not in self.capabilities.commands:
+            return
+        if self._themes_task is not None and not self._themes_task.done():
+            return
+        self._themes_task = self.hass.async_create_background_task(
+            self._async_fetch_themes(), f"jamfin {self.jamfin_id} themes"
+        )
+
+    async def _async_fetch_themes(self) -> None:
+        # Let the state that triggered this reach the entities first
+        await asyncio.sleep(0)
+        try:
+            data = await self.async_command("movienight_themes")
+        except JamfinError as err:
+            LOGGER.debug("%s: no movie night themes: %s", self.name, err)
+            return
+        themes = data.get("themes")
+        parsed = [
+            {
+                "id": theme["id"],
+                "name": theme.get("name") if isinstance(theme.get("name"), str) else theme["id"],
+                "group": theme.get("group") if isinstance(theme.get("group"), str) else None,
+            }
+            for theme in (themes if isinstance(themes, list) else [])
+            if isinstance(theme, Mapping) and isinstance(theme.get("id"), str)
+        ]
+        if parsed != self.themes:
+            self.themes = parsed
+            self._notify()
+
     # ------------------------------------------------------------------ art
+
+    def art_url(self, kind: str, item_id: str) -> str | None:
+        """Return a picture's HA-proxied URL (``entity_picture`` style, this run's art token)."""
+        if self.entry_id is None:
+            return None
+        path = ART_VIEW_URL.format(
+            entry_id=self.entry_id, kind=quote(kind, safe=""), item_id=quote(item_id, safe="")
+        )
+        return f"{path}?token={self.art_token}"
+
+    def night_poster_url(self, film_id: str | None, ref: ImageRef | None) -> str | None:
+        """Return a movie night film's poster URL in HA; ``None`` without one or when private."""
+        if film_id is None or ref is None:
+            return None
+        return self.art_url("poster", film_id)
+
+    def remember_browse_art(self, kind: str, item_id: str, ref: ImageRef) -> str | None:
+        """Let the art view serve a tile jamfin.browse returned; its HA URL."""
+        key = f"{kind}/{item_id}"
+        self._browse_art[key] = ref
+        self._browse_art.move_to_end(key)
+        while len(self._browse_art) > ART_BROWSE_MAX:
+            self._browse_art.popitem(last=False)
+        return self.art_url(kind, item_id)
+
+    def art_ref(self, kind: str, item_id: str) -> ImageRef | None:
+        """Return a picture the art view may serve: the night's posters now, or a browsed tile."""
+        state = self.state
+        night = state.movienight if state is not None else None
+        if kind == "poster" and night is not None:
+            films = [night.champion]
+            if night.match is not None:
+                films += [night.match.a, night.match.b]
+            for film in films:
+                if film is not None and film.id == item_id and film.poster is not None:
+                    return film.poster
+        return self._browse_art.get(f"{kind}/{item_id}")
 
     async def async_fetch_image(self, ref: ImageRef) -> tuple[bytes, str] | None:
         """Fetch art: the direct Jellyfin URL first, the TV's proxy as fallback."""

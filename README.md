@@ -9,11 +9,16 @@ tracks, play a title). From **0.2.0** (with Jamfin TV 0.8.6 or later) Home Assis
 the TV's library** in the media browser and play what you pick (Jamfin comes to the front), **pick a chapter**, and
 **start a movie night**. From **0.3.0** (with Jamfin TV 0.9.1 or later) it **follows movie night** (phase, guests,
 matchup, winner) and can **host it from the TV side** (theme and settings, reveal, show now, coin flip, revote,
-pause, resume, end, a matchup's trailer); trailers and the pre-show no longer count as playback.
+pause, resume, end, a matchup's trailer); trailers and the pre-show no longer count as playback. From **0.4.0**
+(with Jamfin TV 0.9.2 or later) the movie night sensor carries the **matchup's and the champion's posters** (served
+by Home Assistant, so they work on a phone away from home) and the **list of themes**, the chapter select lists
+**every chapter**, `jamfin.browse` returns **Continue watching** with resume points, `jamfin.play_item` can
+**resume or start over**, and Jamfin TV Beta's **intermission** is a segment and a moment.
 
-**Status: 0.3.0.** Runs against Jamfin TV's local API (v1; the library, play and movie-night start need API v1.1,
+**Status: 0.4.0.** Runs against Jamfin TV's local API (v1; the library, play and movie-night start need API v1.1,
 Jamfin TV 0.8.6 / beta 0.8.0-beta10.6; the movie night sensor and host actions need API v1.2, Jamfin TV 0.9.1 /
-beta 0.9.0-beta11.1). The test suite uses a fake Jamfin server that implements
+beta 0.9.0-beta11.1; posters, themes, resume points and the intermission need API v1.3, Jamfin TV 0.9.2 / beta
+0.9.0-beta11.2). The test suite uses a fake Jamfin server that implements
 [docs/PROTOCOL.md](docs/PROTOCOL.md). Targets Home Assistant
 2026.11; the test suite runs on Home Assistant 2026.10.4 (the newest `pytest-homeassistant-custom-component` build).
 
@@ -66,9 +71,9 @@ One device per TV ("Example TV", model and Jamfin version from the TV).
 | Playback | `sensor.example_tv_playback` | `idle`, `playing`, `paused`, `buffering`, `stopped` (`unknown` for a disc before beta 5b). Attributes `private`, `title`, `kind`, `series`, `source`, `app_state`, and `preview_state`, `preview_kind`, `preview_title` while a trailer, extra or the pre-show plays as a preview (the state stays as it was, usually `idle`, so lights don't change for trailers). |
 | Profile | `sensor.example_tv_profile` | Active Jellyfin profile name, `private`, or unknown (profile picker). Attribute `profile_id`. |
 | Media kind | `sensor.example_tv_media_kind` | `film`, `episode`, `trailer`, `preshow`, `none`, `private` (`trailer` / `preshow` also while only a preview plays). |
-| Movie night | `sensor.example_tv_movie_night` | `idle`, `lobby`, `bracket`, `match`, `countdown`, `tie`, `reveal`, `champion`. Attributes `countdown_kind`, `countdown_ends_at`, `theme`, `picks_per_player`, `auto_advance`, `host`, `round`, `round_name`, `match` (number), `matches_in_round`, `players` (`name`, `emoji`, `colour`, `picked`, `of`, `away`, `host`), `matchup` (`a` / `b` films, `voted` names; `winner`, `votes_a`, `votes_b`, `coin_flip` only at the reveal), `champion`, `join_url` (**sensitive**, see Privacy). Needs Jamfin TV 0.9.1+. |
+| Movie night | `sensor.example_tv_movie_night` | `idle`, `lobby`, `bracket`, `match`, `countdown`, `tie`, `reveal`, `champion`. Attributes `countdown_kind`, `countdown_ends_at`, `theme`, `picks_per_player`, `auto_advance`, `host`, `round`, `round_name`, `match` (number), `matches_in_round`, `players` (`name`, `emoji`, `colour`, `picked`, `of`, `away`, `host`), `matchup` (`a` / `b` films with `id`, `title`, `year`, `poster`; `voted` names; `winner`, `votes_a`, `votes_b`, `coin_flip` only at the reveal), `champion` (same film shape), `themes` (`id`, `name`, `group`: what `jamfin.start_movie_night` takes as `theme`), `join_url` (**sensitive**, see Privacy). `poster` is a Home Assistant URL (`/api/jamfin/…/art/poster/<id>?token=…`, usable as an `<img>` source anywhere Home Assistant is reachable) or `null`. Needs Jamfin TV 0.9.1+; posters and themes 0.9.2+. |
 | Chapter | `sensor.example_tv_chapter` | Current chapter name; attributes `index`, `start`, `count`. |
-| Segment | `sensor.example_tv_segment` | `intro`, `recap`, `credits`, `preview`, `commercial`, `none`; attributes `start`, `end`, `action`. |
+| Segment | `sensor.example_tv_segment` | `intro`, `recap`, `credits`, `preview`, `commercial`, `intermission` (Jamfin TV Beta), `none`; attributes `start`, `end`, `action`. |
 | Film colour | `sensor.example_tv_film_colour` | State = dominant colour `#rrggbb`; attributes `accent`, `palette`, `dominant_rgb`, `accent_rgb`, `source`. Needs the TV's `colors` feature. |
 | Poster, Backdrop | `image.example_tv_poster`, `image.example_tv_backdrop` | Art of the current item (during the pre-show: of the film). Loaded from Jellyfin directly, through the TV's art proxy when Home Assistant can't reach Jellyfin. |
 | Thumbnail, Logo, Banner, Chapter image | `image.example_tv_…` | Disabled by default. |
@@ -77,7 +82,7 @@ One device per TV ("Example TV", model and Jamfin version from the TV).
 | Skip segment, Next chapter, Previous chapter, Go home | `button.example_tv_…` | Same behaviour as the TV remote. |
 | Start movie night | `button.example_tv_start_movie_night` | Opens movie night's lobby on the TV (Jamfin TV 0.8.6+). |
 | Audio track, Subtitles | `select.example_tv_audio_track`, `select.example_tv_subtitles` | Tracks of the open player ("Off" for subtitles); unavailable without a Jellyfin player. |
-| Chapter | `select.example_tv_chapter` | Chapters of the open item; picking one seeks to its start. Unavailable without chapters. |
+| Chapter | `select.example_tv_chapter` | Chapters of the open item; picking one seeks to its start. Attribute `chapters` (`start` in seconds, `name`) lists them all. Unavailable without chapters. |
 
 Entities other than the media player are **unavailable while the TV is unreachable**; the media player shows **off**.
 When Android stops Jamfin in the background, that is what Home Assistant sees until Jamfin starts again (Jamfin has
@@ -86,7 +91,7 @@ no foreground service, by decision).
 ### Device triggers
 
 In the automation editor, pick the TV device: *Pre-show started*, *Movie night vote opened*, *Movie night winner
-picked*, *Movie night guest joined or left*, *Movie night matchup opened*, *Credits started*, *Next up shown*, *Item finished*, *Media segment started* (optionally one kind),
+picked*, *Movie night guest joined or left*, *Movie night matchup opened*, *Credits started*, *Next up shown*, *Item finished*, *Intermission started or ended* (Jamfin TV Beta), *Media segment started* (optionally one kind),
 *Chapter changed*, and the playback transitions *Started playing*, *Paused*, *Resumed*, *Stopped*, *Turned off
 (unreachable)*.
 
@@ -96,9 +101,14 @@ All of these are also fired on the bus as `jamfin_event` with `device_id`, `jamf
 ### Actions
 
 - `jamfin.play_item`: `config_entry_id`, `jellyfin_item_id`, optional `start_position` (seconds; leave out to resume,
-  `0` from the start). With Jamfin TV 0.8.6+ Jamfin is brought to the front first and a series plays its next
+  `0` from the start) or `from_start` (`true` from the beginning, `false` resume). With Jamfin TV 0.8.6+ Jamfin is brought to the front first and a series plays its next
   episode; older versions need Jamfin on screen. A disc item opens its film page.
 - `jamfin.seek`: `config_entry_id`, `position` (seconds).
+- `jamfin.browse` (returns a response): `config_entry_id`, optional `path` (`continue` = Continue watching; empty =
+  the root folders), `start`, `limit`. Returns `{path, title, start, total, items}`; each item has `id`, `kind`,
+  `title`, `subtitle`, `year`, `playable`, `path`, `is_disc`, `position` (resume point, seconds), `runtime`
+  (seconds), `played` and `poster` / `thumb` / `backdrop` as Home Assistant URLs. Jamfin TV 0.9.2+ for the resume
+  points.
 - `jamfin.start_movie_night`: `config_entry_id`, optional `theme` (id or name), `picks_per_player` (1-5), `max_rating`
   (`any`, `G` … `NC-17`), `max_minutes` (30-600, `0` = no limit), `unwatched_only`. Jamfin TV 0.9.1+ applies them in the
   lobby; 0.8.6 opens the lobby only.
@@ -173,7 +183,7 @@ on for anyone. With it **off** for the active profile, the TV only tells Home As
 - Profile and Media kind show `private`; title, ids, chapters, segment, tracks, art and colours are cleared;
 - no moments, segment or chapter events fire;
 - the media browser and search answer "private" and show no titles;
-- the movie night sensor keeps its phase and guests, but the matchup's films have no titles or ids;
+- the movie night sensor keeps its phase and guests, but the matchup's films have no titles, ids or posters;
 - commands still work.
 
 With it **on**, everything above is sent. The connection is plain `ws://` on the LAN, protected by the pairing key
@@ -182,6 +192,10 @@ and a LAN-only check on the TV: the same exposure as Jellyfin's own HTTP on that
 **The movie night sensor's `join_url` holds the night's random token**: anyone on the LAN with it can join the
 night. jamfin-ha keeps it out of the recorder's history; keep it off public dashboards, logs and notifications too (use a
 QR card only on a private dashboard).
+
+**Poster URLs** (`matchup.a.poster`, `champion.poster`, `jamfin.browse` pictures) carry a random token jamfin-ha
+makes at each start, like a media player's `entity_picture`: never the TV's key or a Jellyfin token. They only
+serve the night's current posters and recently browsed pictures, and stop working when Home Assistant restarts.
 
 ## Development
 

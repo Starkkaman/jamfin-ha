@@ -4,12 +4,12 @@
   "after_dependencies": ["zeroconf"],
   "codeowners": ["@Starkkaman"],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": ["http"],
   "documentation": "https://github.com/Starkkaman/jamfin-ha",
   "integration_type": "device",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/Starkkaman/jamfin-ha/issues",
   "requirements": [],
-  "version": "0.3.0",
+  "version": "0.4.0",
   "zeroconf": ["_jamfin._tcp.local."]
 }

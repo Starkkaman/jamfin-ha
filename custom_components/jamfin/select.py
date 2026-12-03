@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.core import HomeAssistant
@@ -139,6 +140,14 @@ class JamfinChapterSelect(JamfinEntity, SelectEntity):
     """Chapter of the open player; picking one seeks to its start."""
 
     entity_description: JamfinSelectEntityDescription
+    # Up to 200 entries per item: for cards, not for the recorder
+    _unrecorded_attributes = frozenset({"chapters"})
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Every chapter of the open item: ``start`` (seconds) and ``name``."""
+        chapters = self._chapters()
+        return {"chapters": chapters.as_list() if chapters else []}
 
     def _chapters(self) -> Chapters | None:
         state = self.jamfin_state
