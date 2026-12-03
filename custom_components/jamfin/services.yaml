@@ -41,3 +41,53 @@ start_movie_night:
       example: "Heist night"
       selector:
         text:
+    picks_per_player:
+      required: false
+      example: 2
+      selector:
+        number:
+          min: 1
+          max: 5
+          step: 1
+          mode: box
+    max_rating:
+      required: false
+      example: "PG-13"
+      selector:
+        select:
+          options: ["any", "G", "PG", "PG-13", "R", "NC-17"]
+    max_minutes:
+      required: false
+      example: 150
+      selector:
+        number:
+          min: 0
+          max: 600
+          step: 5
+          unit_of_measurement: min
+          mode: box
+    unwatched_only:
+      required: false
+      example: true
+      selector:
+        boolean:
+movienight_control:
+  fields:
+    config_entry_id: *config_entry_id
+    command:
+      required: true
+      example: "show_now"
+      selector:
+        select:
+          translation_key: movienight_command
+          options: ["reveal", "show_now", "flip_now", "revote", "pause", "resume", "end"]
+movienight_trailer:
+  fields:
+    config_entry_id: *config_entry_id
+    side:
+      required: true
+      example: "a"
+      selector:
+        select:
+          translation_key: movienight_side
+          options: ["a", "b"]

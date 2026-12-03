@@ -17,7 +17,9 @@ from .const import (
     DEFAULT_PING_INTERVAL,
     DEFAULT_PONG_TIMEOUT,
     MEDIA_KINDS,
+    MOVIENIGHT_PHASES,
     PLAYER_STATES,
+    PREVIEW_STATES,
     PRIVATE,
     SEGMENT_KINDS,
 )
@@ -379,6 +381,174 @@ class Segment:
 
 
 @dataclass(frozen=True, slots=True)
+class Preview:
+    """``player.preview``: a trailer, an extra or the pre-show playing beside the main player."""
+
+    state: str | None
+    kind: str | None
+    title: str | None
+    jellyfin_item_id: str | None
+
+    @classmethod
+    def from_dict(cls, data: Any, *, private: bool) -> Preview | None:
+        """Parse a preview; ``None`` when there is none. A private profile gets no title or id."""
+        if not isinstance(data, Mapping):
+            return None
+        return cls(
+            state=_enum(data.get("state"), PREVIEW_STATES),
+            # Unknown kinds are kept as they are (section 15: additive values)
+            kind=_str(data.get("kind")),
+            title=None if private else _str(data.get("title")),
+            jellyfin_item_id=None if private else _str(data.get("jellyfin_item_id")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class NightFilm:
+    """A film in movie night's matchup (no title or id for a private profile)."""
+
+    id: str | None
+    title: str | None
+    year: int | None
+
+    @classmethod
+    def from_dict(cls, data: Any, *, private: bool) -> NightFilm | None:
+        """Parse a film; ``None`` when absent."""
+        if not isinstance(data, Mapping):
+            return None
+        if private:
+            return cls(id=None, title=None, year=None)
+        return cls(
+            id=_str(data.get("id")), title=_str(data.get("title")), year=_int(data.get("year"))
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        """Attribute form."""
+        return {"id": self.id, "title": self.title, "year": self.year}
+
+
+@dataclass(frozen=True, slots=True)
+class NightPlayer:
+    """A guest at movie night."""
+
+    name: str
+    emoji: str | None
+    colour: str | None
+    picked: int
+    of: int
+    away: bool
+    host: bool
+
+    def as_dict(self) -> dict[str, Any]:
+        """Attribute form."""
+        return {
+            "name": self.name,
+            "emoji": self.emoji,
+            "colour": self.colour,
+            "picked": self.picked,
+            "of": self.of,
+            "away": self.away,
+            "host": self.host,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class NightMatch:
+    """The matchup on the TV; winner and counts only once it is settled (the reveal)."""
+
+    a: NightFilm | None
+    b: NightFilm | None
+    voted: tuple[str, ...]
+    winner: str | None
+    votes_a: int | None
+    votes_b: int | None
+    coin_flip: bool | None
+
+    def as_dict(self) -> dict[str, Any]:
+        """Attribute form."""
+        return {
+            "a": self.a.as_dict() if self.a else None,
+            "b": self.b.as_dict() if self.b else None,
+            "voted": list(self.voted),
+            "winner": self.winner,
+            "votes_a": self.votes_a,
+            "votes_b": self.votes_b,
+            "coin_flip": self.coin_flip,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class MovieNight:
+    """The state's ``movienight`` object (API v1.2, section 7.8)."""
+
+    phase: str | None
+    countdown_kind: str | None
+    countdown_ends_at: datetime | None
+    theme: str | None
+    theme_id: str | None
+    picks_per_player: int | None
+    auto_advance: bool | None
+    host: str | None
+    round: int | None
+    round_name: str | None
+    match_number: int | None
+    matches_in_round: int | None
+    players: tuple[NightPlayer, ...]
+    match: NightMatch | None
+    champion: NightFilm | None
+    join_url: str | None
+
+    @classmethod
+    def from_dict(cls, data: Any, *, private: bool) -> MovieNight | None:
+        """Parse the object; ``None`` when no night is open."""
+        if not isinstance(data, Mapping):
+            return None
+        players = tuple(
+            NightPlayer(
+                name=name,
+                emoji=_str(p.get("emoji")),
+                colour=_color(p.get("colour")),
+                picked=_int(p.get("picked")) or 0,
+                of=_int(p.get("of")) or 0,
+                away=_bool(p.get("away")) or False,
+                host=_bool(p.get("host")) or False,
+            )
+            for p in _list(data.get("players"))
+            if isinstance(p, Mapping) and (name := _str(p.get("name"))) is not None
+        )
+        match_data = data.get("match")
+        match = None
+        if isinstance(match_data, Mapping):
+            match = NightMatch(
+                a=NightFilm.from_dict(match_data.get("a"), private=private),
+                b=NightFilm.from_dict(match_data.get("b"), private=private),
+                voted=tuple(v for v in _list(match_data.get("voted")) if isinstance(v, str)),
+                winner=_enum(match_data.get("winner"), ("a", "b")),
+                votes_a=_int(match_data.get("votes_a")),
+                votes_b=_int(match_data.get("votes_b")),
+                coin_flip=_bool(match_data.get("coin_flip")),
+            )
+        return cls(
+            phase=_enum(data.get("phase"), MOVIENIGHT_PHASES),
+            countdown_kind=_str(data.get("countdown_kind")),
+            countdown_ends_at=parse_time(data.get("countdown_ends_at")),
+            theme=_str(data.get("theme")),
+            theme_id=_str(data.get("theme_id")),
+            picks_per_player=_int(data.get("picks_per_player")),
+            auto_advance=_bool(data.get("auto_advance")),
+            host=_str(data.get("host")),
+            round=_int(data.get("round")),
+            round_name=_str(data.get("round_name")),
+            match_number=_int(data.get("match_number")),
+            matches_in_round=_int(data.get("matches_in_round")),
+            players=players,
+            match=match,
+            champion=NightFilm.from_dict(data.get("champion"), private=private),
+            join_url=_str(data.get("join_url")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class JamfinState:
     """A full ``state`` object (section 7)."""
 
@@ -397,7 +567,9 @@ class JamfinState:
     tracks: Tracks | None
     chapters: Chapters | None
     segment: Segment | None
-    raw: Mapping[str, Any] = field(repr=False)
+    preview: Preview | None = None
+    movienight: MovieNight | None = None
+    raw: Mapping[str, Any] = field(repr=False, default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> JamfinState:
@@ -426,6 +598,8 @@ class JamfinState:
             tracks=None if private else Tracks.from_dict(data.get("tracks")),
             chapters=None if private else Chapters.from_dict(data.get("chapters")),
             segment=None if private else Segment.from_dict(data.get("segment")),
+            preview=Preview.from_dict(player.get("preview"), private=private),
+            movienight=MovieNight.from_dict(data.get("movienight"), private=private),
             raw=data,
         )
 

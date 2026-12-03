@@ -35,6 +35,7 @@ COMMAND_ERROR_CODES = frozenset(
         "timeout",
         "internal",
         "private",
+        "not_now",
     }
 )
 # The JamFin Agent's review wrote the foreground error as "not_foreground"; treat both alike.

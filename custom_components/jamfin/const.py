@@ -34,6 +34,8 @@ MOMENT_EVENTS: Final = (
     "preshow",
     "movienight",
     "movienight_winner",
+    "movienight_lobby",
+    "movienight_round",
     "credits_started",
     "next_up",
     "item_finished",
@@ -53,6 +55,30 @@ DERIVED_TRIGGERS: Final = (
 PLAYER_STATES: Final = ("idle", "playing", "paused", "buffering", "stopped", "unknown")
 ACTIVE_PLAYER_STATES: Final = frozenset({"playing", "paused", "buffering"})
 MEDIA_KINDS: Final = ("film", "episode", "trailer", "preshow")
+# player.preview (API v1, additive): a trailer / extra or the pre-show, never the main player state
+PREVIEW_KINDS: Final = ("trailer", "preshow")
+PREVIEW_STATES: Final = ("idle", "playing", "paused", "buffering")
+# The state's movienight object (API v1.2); "idle" = no night open
+MOVIENIGHT_PHASES: Final = (
+    "idle",
+    "lobby",
+    "reveal",
+    "match",
+    "countdown",
+    "tie",
+    "bracket",
+    "champion",
+)
+MOVIENIGHT_CONTROLS: Final = (
+    "reveal",
+    "show_now",
+    "flip_now",
+    "revote",
+    "pause",
+    "resume",
+    "end",
+)
+MOVIENIGHT_RATINGS: Final = ("any", "G", "PG", "PG-13", "R", "NC-17")
 SEGMENT_KINDS: Final = ("intro", "recap", "credits", "preview", "commercial")
 APP_STATES: Final = ("foreground", "background")
 PRIVATE: Final = "private"
@@ -60,6 +86,7 @@ PRIVATE: Final = "private"
 FEATURE_IMAGES: Final = "images"
 FEATURE_COLORS: Final = "colors"
 FEATURE_DISC_RELAY: Final = "disc_relay"
+FEATURE_MOVIENIGHT: Final = "movienight"
 
 IMAGE_KINDS: Final = ("poster", "backdrop", "thumb", "logo", "banner", "chapter")
 

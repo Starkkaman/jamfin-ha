@@ -16,7 +16,14 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
 from . import JamfinConfigEntry
-from .const import FEATURE_COLORS, MEDIA_KINDS, PRIVATE, SEGMENT_KINDS
+from .const import (
+    FEATURE_COLORS,
+    FEATURE_MOVIENIGHT,
+    MEDIA_KINDS,
+    MOVIENIGHT_PHASES,
+    PRIVATE,
+    SEGMENT_KINDS,
+)
 from .entity import JamfinEntity, async_add_gated_entities
 from .models import FilmColors, JamfinState
 
@@ -49,6 +56,10 @@ def _playback_attrs(state: JamfinState) -> dict[str, Any]:
         "title": media.title if media else None,
         "kind": media.kind if media else None,
         "series": media.series if media else None,
+        # A trailer, extra or the pre-show: shown here, never as the sensor's state (section 7.2)
+        "preview_state": state.preview.state if state.preview else None,
+        "preview_kind": state.preview.kind if state.preview else None,
+        "preview_title": state.preview.title if state.preview else None,
     }
 
 
@@ -60,6 +71,9 @@ def _media_kind(state: JamfinState) -> str | None:
     if state.private:
         return PRIVATE
     if state.media is None:
+        # Only a preview plays: its kind (trailer / preshow), nothing else changes
+        if state.preview is not None and state.preview.kind in MEDIA_KINDS:
+            return state.preview.kind
         return "none"
     return state.media.kind
 
@@ -94,6 +108,52 @@ def _segment_attrs(state: JamfinState) -> dict[str, Any]:
         "start": segment.start if segment else None,
         "end": segment.end if segment else None,
         "action": segment.action if segment else None,
+    }
+
+
+def _movie_night(state: JamfinState) -> str | None:
+    if (night := state.movienight) is None:
+        return "idle"
+    return night.phase
+
+
+def _movie_night_attrs(state: JamfinState) -> dict[str, Any]:
+    night = state.movienight
+    if night is None:
+        return {
+            "countdown_kind": None,
+            "countdown_ends_at": None,
+            "theme": None,
+            "picks_per_player": None,
+            "auto_advance": None,
+            "host": None,
+            "round": None,
+            "round_name": None,
+            "match": None,
+            "matches_in_round": None,
+            "players": [],
+            "matchup": None,
+            "champion": None,
+            "join_url": None,
+        }
+    return {
+        "countdown_kind": night.countdown_kind,
+        "countdown_ends_at": night.countdown_ends_at.isoformat()
+        if night.countdown_ends_at
+        else None,
+        "theme": night.theme,
+        "picks_per_player": night.picks_per_player,
+        "auto_advance": night.auto_advance,
+        "host": night.host,
+        "round": night.round,
+        "round_name": night.round_name,
+        "match": night.match_number,
+        "matches_in_round": night.matches_in_round,
+        "players": [p.as_dict() for p in night.players],
+        "matchup": night.match.as_dict() if night.match else None,
+        "champion": night.champion.as_dict() if night.champion else None,
+        # Holds the night's random token: keep it off public dashboards, logs and notifications
+        "join_url": night.join_url,
     }
 
 
@@ -162,6 +222,15 @@ SENSORS: tuple[JamfinSensorEntityDescription, ...] = (
         attrs_fn=_segment_attrs,
     ),
     JamfinSensorEntityDescription(
+        key="movie_night",
+        translation_key="movie_night",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(MOVIENIGHT_PHASES),
+        value_fn=_movie_night,
+        attrs_fn=_movie_night_attrs,
+        required_feature=FEATURE_MOVIENIGHT,
+    ),
+    JamfinSensorEntityDescription(
         key="film_colour",
         translation_key="film_colour",
         value_fn=_colour,
@@ -184,6 +253,8 @@ class JamfinSensor(JamfinEntity, SensorEntity):
     """A Jamfin sensor."""
 
     entity_description: JamfinSensorEntityDescription
+    # The movie night join address holds the night's token: never in the recorder's history
+    _unrecorded_attributes = frozenset({"join_url"})
 
     @property
     def native_value(self) -> StateType:

@@ -73,6 +73,8 @@
       "preshow": "Pre-show started",
       "movienight": "Movie night vote opened",
       "movienight_winner": "Movie night winner picked",
+      "movienight_lobby": "Movie night guest joined or left",
+      "movienight_round": "Movie night matchup opened",
       "credits_started": "Credits started",
       "next_up": "Next up shown",
       "item_finished": "Item finished",
@@ -120,6 +122,8 @@
               "preshow": "Pre-show started",
               "movienight": "Movie night vote opened",
               "movienight_winner": "Movie night winner picked",
+              "movienight_lobby": "Movie night guest joined or left",
+              "movienight_round": "Movie night matchup opened",
               "credits_started": "Credits started",
               "next_up": "Next up shown",
               "item_finished": "Item finished"
@@ -187,6 +191,15 @@
           },
           "series": {
             "name": "Series"
+          },
+          "preview_state": {
+            "name": "Preview state"
+          },
+          "preview_kind": {
+            "name": "Preview kind"
+          },
+          "preview_title": {
+            "name": "Preview title"
           }
         }
       },
@@ -245,6 +258,63 @@
           },
           "action": {
             "name": "Action"
+          }
+        }
+      },
+      "movie_night": {
+        "name": "Movie night",
+        "state": {
+          "idle": "Idle",
+          "lobby": "Lobby",
+          "reveal": "Reveal",
+          "match": "Voting",
+          "countdown": "Countdown",
+          "tie": "Tie",
+          "bracket": "Bracket",
+          "champion": "Champion"
+        },
+        "state_attributes": {
+          "countdown_kind": {
+            "name": "Countdown kind"
+          },
+          "countdown_ends_at": {
+            "name": "Countdown ends at"
+          },
+          "theme": {
+            "name": "Theme"
+          },
+          "picks_per_player": {
+            "name": "Picks per player"
+          },
+          "auto_advance": {
+            "name": "Auto-advance"
+          },
+          "host": {
+            "name": "Host"
+          },
+          "round": {
+            "name": "Round"
+          },
+          "round_name": {
+            "name": "Round name"
+          },
+          "match": {
+            "name": "Match"
+          },
+          "matches_in_round": {
+            "name": "Matches in round"
+          },
+          "players": {
+            "name": "Players"
+          },
+          "matchup": {
+            "name": "Matchup"
+          },
+          "champion": {
+            "name": "Champion"
+          },
+          "join_url": {
+            "name": "Join address"
           }
         }
       },
@@ -330,6 +400,9 @@
     },
     "unknown_chapter": {
       "message": "{option} is not a chapter of what is playing."
+    },
+    "command_not_now": {
+      "message": "{command} doesn't fit movie night's current step on {name}."
     }
   },
   "services": {
@@ -367,7 +440,7 @@
     },
     "start_movie_night": {
       "name": "Start movie night",
-      "description": "Opens movie night's lobby in Jamfin on the TV (Jamfin TV 0.8.6 or later).",
+      "description": "Opens movie night's lobby in Jamfin on the TV (Jamfin TV 0.8.6 or later); from Jamfin TV 0.9.1 the theme and the host's settings are applied in the lobby.",
       "fields": {
         "config_entry_id": {
           "name": "TV",
@@ -375,8 +448,71 @@
         },
         "theme": {
           "name": "Theme",
-          "description": "Tonight's theme. Reserved: this Jamfin version opens the lobby and lets the host pick the theme there."
+          "description": "Tonight's theme, by id or name (Jamfin TV 0.9.1 or later applies it; earlier versions open the lobby only)."
+        },
+        "picks_per_player": {
+          "name": "Picks per player",
+          "description": "Films each guest picks (1-5). Jamfin TV 0.9.1 or later."
+        },
+        "max_rating": {
+          "name": "Maximum age rating",
+          "description": "Highest age rating allowed, or any. Jamfin TV 0.9.1 or later."
+        },
+        "max_minutes": {
+          "name": "Maximum length",
+          "description": "Longest runtime in minutes (30-600; 0 = no limit). Jamfin TV 0.9.1 or later."
+        },
+        "unwatched_only": {
+          "name": "Unwatched only",
+          "description": "Only films nobody has watched on this profile. Jamfin TV 0.9.1 or later."
         }
+      }
+    },
+    "movienight_control": {
+      "name": "Control movie night",
+      "description": "Acts as the host on the TV: reveal, show now, flip now, revote, pause, resume or end (Jamfin TV 0.9.1 or later). Home Assistant never votes.",
+      "fields": {
+        "config_entry_id": {
+          "name": "TV",
+          "description": "The Jamfin TV."
+        },
+        "command": {
+          "name": "Command",
+          "description": "The host button to press."
+        }
+      }
+    },
+    "movienight_trailer": {
+      "name": "Play a movie night trailer",
+      "description": "Plays the trailer of one side of the current matchup as a preview (the playback sensor stays idle). Jamfin TV 0.9.1 or later.",
+      "fields": {
+        "config_entry_id": {
+          "name": "TV",
+          "description": "The Jamfin TV."
+        },
+        "side": {
+          "name": "Side",
+          "description": "a = the left film, b = the right film."
+        }
+      }
+    }
+  },
+  "selector": {
+    "movienight_command": {
+      "options": {
+        "reveal": "Reveal / start",
+        "show_now": "Show now",
+        "flip_now": "Flip now",
+        "revote": "Revote",
+        "pause": "Pause",
+        "resume": "Resume",
+        "end": "End movie night"
+      }
+    },
+    "movienight_side": {
+      "options": {
+        "a": "A (left)",
+        "b": "B (right)"
       }
     }
   }

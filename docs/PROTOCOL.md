@@ -9,6 +9,12 @@ closed, see section 17).
 `/info` and `hello`; the `library` feature; the commands `browse`, `search`, `play_item` and `movienight_start`
 (section 9.4); the `private` error code; the art proxy also serves pictures `browse` / `search` returned.
 
+**API v1.2 (2026-12-03, Jamfin TV 0.9.1 / beta 0.9.0-beta11.1, jamfin-ha 0.3.0):** additive. `api_minor: 2`; the
+`movienight` feature and state object (section 7.8); the events `movienight_lobby` and `movienight_round`
+(section 8); `movienight_start` options and the commands `movienight_control` and `movienight_trailer`
+(section 9.5); the `not_now` error code. Also documented: `player.preview` (section 7.2, additive since Jamfin TV
+0.8.7).
+
 Agreed between the JamFin Agent and the Home Assistant session; additions from Starkkaman (images, colours) included.
 Where this draft decides something the brief left open, it says so under **Decision** with the reason.
 
@@ -545,6 +551,14 @@ Assistant what's playing" off (section 7.7). Clients MUST accept all three forms
 - `source`: `jellyfin` | `preshow` | `disc` | `null`.
 - `playback_rate`: one of `PlaybackSpeed.OPTIONS` (0.5, 0.75, 1, 1.25, 1.5, 2); 1 when nothing plays.
 - `in_disc_menu`: `true` / `false` while a disc plays (beta 5b), else `null`. **Absent before 5b.**
+- `preview` (additive, Jamfin TV 0.8.7): `null`, or `{state, kind, title, jellyfin_item_id}` while a preview plays
+  beside the main player. `state`: `idle` | `playing` | `paused` | `buffering`; `kind`: `trailer` (a local trailer or
+  any extra) | `preshow`. A private profile gets only `{state, kind}`. **A preview never changes `player.state`,
+  `source`, `media`, `tracks`, `chapters` or `segment`**, never raises `chapter_changed`, `segment_started`,
+  `next_up`, `credits_started` or `item_finished`, and never passes through `stopped`; `preview` returns to `null` at
+  its end. So lights keyed on `player.state` stay put through a trailer. jamfin-ha 0.3.0 keeps the playback sensor
+  on the main state and shows `preview_state` / `preview_kind` / `preview_title` as attributes; the media-kind sensor
+  shows the preview's kind while only a preview plays.
 
 **`media`**: `null` when `player.state` is `idle`, and always `null` for a private profile (section 7.7).
 - `kind`: `film` | `episode` | `trailer` (a local trailer or extra played in Jamfin's player) | `preshow` (an item
@@ -699,6 +713,40 @@ Pairing a client does not imply consent for every profile.
 }
 ```
 
+### 7.8 Movie night (`movienight`, v1.2)
+
+Present from Jamfin TV 0.9.1 (feature `movienight`): `null` while no movie night is open, else the night as the TV
+shows it. Snapshot keys are always present (values may be `null`).
+
+```json
+"movienight": {
+  "phase": "match", "countdown_kind": "results", "countdown_ends_at": "2026-12-03T20:15:05.000Z",
+  "theme": "Heist night", "theme_id": "heist", "picks_per_player": 2, "auto_advance": true, "host": "Ana",
+  "round": 1, "round_name": "Quarter-finals", "match_number": 2, "matches_in_round": 4,
+  "players": [ { "name": "Ana", "emoji": "🦊", "colour": "#f08a2c", "picked": 2, "of": 2, "away": false, "host": true } ],
+  "match": { "a": { "id": "5d6e7f8091a2b3c4d5e6f708192a3b4c", "title": "Paper Lantern", "year": 1994 },
+             "b": { "id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "title": "The Glass Orchard", "year": 2003 },
+             "voted": ["Ana"], "winner": null, "votes_a": null, "votes_b": null, "coin_flip": null },
+  "champion": null,
+  "join_url": "http://192.0.2.10:8090/j/EXAMPLETOKEN"
+}
+```
+
+- `phase`: `lobby` (guests join and pick) | `bracket` (the bracket between matchups, also the card reveal after
+  Start) | `match` (a matchup open for votes) | `countdown` (the results countdown of a matchup) | `tie` (a tied
+  matchup: revote or coin) | `reveal` (the matchup is settled: winner and counts) | `champion` (the night's film).
+  Clients show `idle` when the object is `null`. Unknown values = unknown (section 15).
+- `countdown_kind`: the armed countdown, `results` | `next` (next matchup) | `coin` (coin flip on a tie) | `open`
+  (the bracket opens the next matchup), or `null`; `countdown_ends_at` its end (TV clock, section 7.6).
+- `players[]`: `name`, `emoji`, `colour` (`#rrggbb`, the TV's chip colour), `picked` of `of` films, `away` (the phone
+  went quiet), `host` (the host phone). `host` at the top level is the host's name.
+- `match`: the matchup on screen (or next in the bracket). `voted` lists who voted, never what. **`winner` (`a` |
+  `b`), `votes_a`, `votes_b` and `coin_flip` only once the matchup is settled (`reveal`)**, as on the phones: nothing
+  during the countdown. `round` / `round_name` / `match_number` / `matches_in_round` describe it.
+- `join_url`: the phones' join address. **It holds the night's random token: anyone on the LAN with it can join.
+  Keep it off public dashboards, logs, history exports and notifications.**
+- Private profile (section 7.7): film `id`, `title` and `year` are `null` (players and phase stay); no events.
+
 ---
 
 ## 8. Events
@@ -723,6 +771,8 @@ Pairing a client does not imply consent for every profile.
 | `preshow` | The pre-show starts (before its first item). Both apps since Jamfin TV 0.7.0 (the beta only before) | event entity + device trigger |
 | `movienight` | A movie night vote opens | event entity + device trigger |
 | `movienight_winner` | The vote ends with a winner | event entity + device trigger |
+| `movienight_lobby` | v1.2: a guest joins or comes back (`join`), goes away (`leave`) or is taken out (`remove`) | event entity + device trigger |
+| `movienight_round` | v1.2: a new matchup opens for votes | event entity + device trigger |
 | `credits_started` | The position enters a `credits` segment, or the next-episode countdown starts without one | event entity + device trigger |
 | `next_up` | The next-episode countdown card appears | event entity + device trigger |
 | `item_finished` | An item ends as watched (Jamfin reports Stopped at the runtime) | event entity + device trigger |
@@ -818,6 +868,26 @@ the end). Fired at most once per item and play-through; seeking back before the 
 
 `cause`: `playback` | `seek`. Seeks that cross several chapters fire once, for the chapter landed in.
 
+`movienight_lobby` (v1.2):
+
+```json
+{ "type": "event", "event": "movienight_lobby", "at": "2026-12-03T20:02:10.000Z", "state_seq": 12,
+  "data": { "action": "join", "name": "Cy", "players": 3, "phase": "lobby" } }
+```
+
+`action`: `join` | `leave` | `remove`; `players`: guests now (away ones included).
+
+`movienight_round` (v1.2):
+
+```json
+{ "type": "event", "event": "movienight_round", "at": "2026-12-03T20:10:00.000Z", "state_seq": 40,
+  "data": { "round": 1, "round_name": "Quarter-finals", "match": 2, "of": 4,
+            "a": { "id": "5d6e7f8091a2b3c4d5e6f708192a3b4c", "title": "Paper Lantern", "year": 1994 },
+            "b": { "id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "title": "The Glass Orchard", "year": 2003 } } }
+```
+
+Neither fires for the first snapshot of a night, nor while the profile is private.
+
 ---
 
 ## 9. Commands
@@ -863,6 +933,7 @@ command within **10 s** (`timeout` otherwise); clients SHOULD time out after 15 
 | `busy` | The player is (re)starting: ladder step, track switch restarting a transcode, item loading. Retry later. |
 | `rate_limited` | Over `limits.commands_per_second` (burst 20). |
 | `private` | v1.1: `browse` / `search` while the active profile is private (section 7.7): no titles are shared. |
+| `not_now` | v1.2: movie night isn't at a step where this command works (e.g. `revote` without a tie). |
 | `timeout` | Not done within 10 s. |
 | `internal` | Bug. |
 
@@ -985,6 +1056,34 @@ Home (an open player closes, as with `go_home`). `action`: `opened_lobby` | `alr
 **Selects** need no new state: `tracks.audio` / `tracks.subtitle` with `audio_selected` / `subtitle_selected`, and
 `chapters.list` with `chapters.current` (section 7.2) are what a client shows; a chapter is picked with `seek` to
 its `start`.
+
+
+### 9.5 Movie night host (v1.2, Jamfin TV 0.9.1)
+
+**`movienight_start`** gains optional args, applied in the lobby as the TV's settings column does:
+`theme` (id, name or chip label, case-insensitive; a category theme may take a moment to load),
+`picks_per_player` (1-5), `max_rating` (`G` | `PG` | `PG-13` | `R` | `NC-17` | `any`), `max_minutes` (30-600, `0` = no
+limit), `unwatched_only` (bool). Result: `{action, theme_applied, theme, options_applied}`; `theme` is the theme id
+in use. Settings apply only while the night is in its lobby (`already_open` past the lobby leaves them).
+
+**`movienight_control`** `{command}`: Home Assistant acts as the host on the TV side. Result `{command, phase}`.
+
+| command | Does |
+|---|---|
+| `reveal` | Lobby: Start (the cards turn over, then the bracket; needs two films). In a matchup: end the round now. |
+| `show_now` | The armed countdown at once (results, next matchup, coin); without one, the step's own button. |
+| `flip_now` | A matchup: settle it by coin flip now. |
+| `revote` | A tie: vote again. |
+| `pause` | Hold: the armed step waits. |
+| `resume` | Hold off, auto-advance on: the step counts down again. |
+| `end` | Leaves movie night (as BACK in the lobby); the state's `movienight` turns `null`. |
+
+`not_available` without an open night; `not_now` when the step doesn't fit. **No voting from Home Assistant.**
+
+**`movienight_trailer`** `{side: "a"|"b"}`: plays that film's trailer in the current matchup the way the TV's Trailer
+button does. A local trailer plays as a **preview** (`player.preview`, section 7.2: no `playing`, so no playing scene);
+a YouTube trailer opens the YouTube app (outside Jamfin). Matchups only (`not_now`), needs Jamfin on screen
+(`not_in_foreground`); `not_available` when the film has no trailer. Result `{action: "playing"|"youtube", side}`.
 
 ---
 
@@ -1110,7 +1209,7 @@ Beta 4 (`docs/beta4-ha.md` in Jamfin) connects **out** to HA with a long-lived a
 
 - The API major is in the path (`/api/v1/`), in TXT `api`, in `/info` (`api`, `api_versions`) and in `hello.api`.
 - **`api_minor`** (in `/info` and `hello`, from Jamfin TV 0.8.6) counts additive revisions of v1: absent = 0, `1` =
-  section 9.4. Clients still go by `hello.capabilities`, not by the number.
+  section 9.4, `2` = sections 7.8 and 9.5. Clients still go by `hello.capabilities`, not by the number.
 - **Additive changes stay v1:** new fields, new event types, new commands, new optional args, new enum values, new
   `features`. Clients MUST ignore unknown fields and events and treat unknown enum values as unknown. A client
   SHOULD check `hello.capabilities` before offering a command or entity.
