@@ -60,10 +60,14 @@
       "init": {
         "title": "Jamfin options",
         "data": {
-          "media_player": "Media player"
+          "media_player": "Media player",
+          "launch_entity": "Launch entity",
+          "launch_option": "Launch option"
         },
         "data_description": {
-          "media_player": "Add a media player for the TV. Off by default when the core Jellyfin integration is set up, because it already shows Jamfin's session as a media player."
+          "media_player": "Add a media player for the TV. Off by default when the core Jellyfin integration is set up, because it already shows Jamfin's session as a media player.",
+          "launch_entity": "Optional: a button, script or app-launch select that starts Jamfin on the TV. When Jamfin is offline or not on screen, an action presses it, waits up to 15 seconds for Jamfin and tries once more.",
+          "launch_option": "For a select: the option that starts Jamfin. Leave empty to use the first option with Jamfin in its name."
         }
       }
     }
@@ -85,7 +89,8 @@
       "paused": "Paused",
       "resumed": "Resumed",
       "stopped": "Stopped",
-      "turned_off": "Turned off (unreachable)"
+      "turned_off": "Turned off (unreachable)",
+      "link_account": "Account link answered"
     },
     "extra_fields": {
       "kind": "Segment kind"
@@ -128,7 +133,8 @@
               "credits_started": "Credits started",
               "next_up": "Next up shown",
               "item_finished": "Item finished",
-              "intermission": "Intermission"
+              "intermission": "Intermission",
+              "link_account": "Account link answered"
             }
           }
         }
@@ -406,6 +412,21 @@
     },
     "command_not_now": {
       "message": "{command} doesn't fit movie night's current step on {name}."
+    },
+    "command_busy_other_profile": {
+      "message": "{profile_name} is watching {title} on {name} ({position}). Send force to switch profiles anyway."
+    },
+    "command_no_trailer": {
+      "message": "That item has no local trailer on {name}."
+    },
+    "link_busy": {
+      "message": "{name} is playing something or already asking about a link. Try again when nothing plays."
+    },
+    "link_rate_limited": {
+      "message": "{name} took 3 link requests in the last 10 minutes. Try again later."
+    },
+    "needs_profiles": {
+      "message": "{name} needs Jamfin TV 0.9.3 or later for {option}."
     }
   },
   "services": {
@@ -428,6 +449,18 @@
         "from_start": {
           "name": "From start",
           "description": "On: play from the beginning. Off: resume where the profile stopped (the default). Don't combine with a start position."
+        },
+        "profile": {
+          "name": "Profile",
+          "description": "Play as this Jellyfin user (the id of a profile signed in on the TV; see the profile sensor's profiles attribute). Jamfin switches to it first, as the profile picker does (Jamfin TV 0.9.3 or later)."
+        },
+        "force": {
+          "name": "Force",
+          "description": "Switch even when another profile is watching something. Without it that call fails with who is watching what."
+        },
+        "trailer": {
+          "name": "Trailer",
+          "description": "Play the item's first local trailer as a preview instead (no playing state, no scenes, no events; Jamfin TV 0.9.3 or later)."
         }
       }
     },
@@ -494,6 +527,14 @@
         "unwatched_only": {
           "name": "Unwatched only",
           "description": "Only films nobody has watched on this profile. Jamfin TV 0.9.1 or later."
+        },
+        "profile": {
+          "name": "Profile",
+          "description": "Play as this Jellyfin user (the id of a profile signed in on the TV; see the profile sensor's profiles attribute). Jamfin switches to it first, as the profile picker does (Jamfin TV 0.9.3 or later)."
+        },
+        "force": {
+          "name": "Force",
+          "description": "Switch even when another profile is watching something. Without it that call fails with who is watching what."
         }
       }
     },
@@ -522,6 +563,28 @@
         "side": {
           "name": "Side",
           "description": "a = the left film, b = the right film."
+        }
+      }
+    },
+    "link_account": {
+      "name": "Link account",
+      "description": "Asks the TV to let a Home Assistant user sign in to Jellyfin as one of its profiles: the TV shows \"Link Home Assistant user … to …?\" (Cancel or Link, 60 seconds). Only Link approves the Quick Connect code with that profile. The outcome arrives as the link_account event (Jamfin TV 0.9.3 or later).",
+      "fields": {
+        "config_entry_id": {
+          "name": "TV",
+          "description": "The Jamfin TV."
+        },
+        "code": {
+          "name": "Quick Connect code",
+          "description": "The code Jellyfin's Quick Connect showed the device that wants to sign in."
+        },
+        "profile": {
+          "name": "Profile",
+          "description": "The Jellyfin user id of the profile to sign in as (a profile signed in on the TV)."
+        },
+        "requester": {
+          "name": "Requester",
+          "description": "The name the TV shows. Defaults to the Home Assistant user who called the action."
         }
       }
     }

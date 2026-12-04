@@ -55,11 +55,14 @@ class JamfinAuthError(JamfinApiError):
 class JamfinCommandError(JamfinError):
     """A command failed (section 9.2)."""
 
-    def __init__(self, code: str, message: str | None = None) -> None:
-        """Initialise."""
+    def __init__(
+        self, code: str, message: str | None = None, data: Mapping[str, Any] | None = None
+    ) -> None:
+        """Initialise; ``data`` = the error's details (API v1.4, e.g. ``busy_other_profile``)."""
         super().__init__(f"{code}: {message}" if message else code)
         self.code = code
         self.message = message
+        self.data: dict[str, Any] = dict(data) if data else {}
 
 
 def base_url(host: str, port: int) -> str:

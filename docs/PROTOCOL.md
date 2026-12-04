@@ -20,6 +20,12 @@ closed, see section 17).
 command `movienight_themes` (section 9.5); the `intermission` segment kind (section 7.2) and the `intermission`
 event (section 8, Jamfin TV Beta only, sent since beta 0.9.0-beta11 and documented now).
 
+**API v1.4 (2026-12-03, Jamfin TV 0.9.3 / beta 0.9.0-beta11.3, jamfin-ha 0.5.0):** additive. `api_minor: 4`; the
+`profiles` feature; the state fields `profiles`, `active_profile` and `server` (section 7.2); `profile`, `force`
+and `trailer` on `play_item` and `profile` / `force` on `movienight_start` (section 9.6); the command and event
+`link_account` (sections 9.6 and 8); the error codes `busy_other_profile` and `no_trailer`, and `error.data`
+(section 9.2).
+
 Agreed between the JamFin Agent and the Home Assistant session; additions from Starkkaman (images, colours) included.
 Where this draft decides something the brief left open, it says so under **Decision** with the reason.
 
@@ -544,6 +550,17 @@ One socket per client key: a new socket with the same key closes the older one w
 sign-in shows, or before a profile is picked; the **string `"private"`** when the active profile has "Tell Home
 Assistant what's playing" off (section 7.7). Clients MUST accept all three forms.
 
+**`profiles`** (v1.4): the TV's saved profiles, `[{id, name, picture}]`: `id` the Jellyfin user id, `name` its
+display name, `picture` an art reference `{url, proxy}` (kind `profile`, `/api/v1/art/profile/<id>`, max height 360)
+or `null` without a picture. Sent whatever the active profile's privacy switch says (it names who can watch, not
+what plays). `[]` in the demo build.
+
+**`active_profile`** (v1.4): `{id, name}` of the active profile, or `null` while the picker or sign-in shows. Also
+sent while the active profile is private (`profile` stays `"private"`): it is the profile commands act for.
+
+**`server`** (v1.4): `{id, name, url, addresses}` of the Jellyfin server: `url` the address in use, `addresses` all
+known addresses; `null` before a server is set up.
+
 **`player`** (always):
 - `state`: `idle` | `playing` | `paused` | `buffering` | `stopped` | `unknown`.
   - `idle`: nothing has played since the server or the profile started.
@@ -792,6 +809,7 @@ shows it. Snapshot keys are always present (values may be `null`).
 | `item_finished` | An item ends as watched (Jamfin reports Stopped at the runtime) | event entity + device trigger |
 | `segment_started` | The position enters any media segment (naturally or by seek) | device trigger only |
 | `chapter_changed` | `chapters.current` changes | device trigger only |
+| `link_account` | v1.4: the outcome of a `link_account` request (section 9.6); sent even while the active profile is private | event entity + device trigger |
 | `intermission` | v1.3 (Jamfin TV Beta only, Cinema extras): the intermission card comes up (`start`) or the film goes on (`end`) | event entity + device trigger |
 
 **Decisions:**
@@ -806,6 +824,14 @@ shows it. Snapshot keys are always present (values may be `null`).
   user having to wait for playback.
 
 ### 8.1 Payloads
+
+`link_account` (v1.4): `result` is `approved` | `declined` | `timeout` | `busy` | `rate_limited` | `error`; no code
+and no token, ever.
+
+```json
+{ "type": "event", "event": "link_account", "at": "2026-12-03T19:00:00.000Z", "state_seq": 12,
+  "data": { "result": "approved", "profile": "0f1e2d3c4b5a69788796a5b4c3d2e1f0", "requester": "Ada" } }
+```
 
 `preshow`:
 
@@ -960,8 +986,13 @@ command within **10 s** (`timeout` otherwise); clients SHOULD time out after 15 
 | `rate_limited` | Over `limits.commands_per_second` (burst 20). |
 | `private` | v1.1: `browse` / `search` while the active profile is private (section 7.7): no titles are shared. |
 | `not_now` | v1.2: movie night isn't at a step where this command works (e.g. `revote` without a tie). |
+| `busy_other_profile` | v1.4: another profile's playback is open and `force` isn't `true` (section 9.6). `error.data`: `{profile_name, title, position_s}`; `title` is `null` while that profile is private. |
+| `no_trailer` | v1.4: `play_item` with `trailer: true` and the item has no local trailer. |
 | `timeout` | Not done within 10 s. |
 | `internal` | Bug. |
+
+v1.4: an error MAY carry `data` (an object) next to `code` and `message`; clients MUST ignore it when they don't
+know the code. `link_account` uses `busy` and `rate_limited` with its own meaning (section 9.6).
 
 ### 9.3 Command list (beta 5)
 
@@ -1122,6 +1153,33 @@ has categories set up; with a night open, that night's list. Result `{themes: [{
 lobby's section or `null`; `current` the open night's theme id, else `null`. Needs a profile (`no_profile`), not
 Jamfin on screen.
 
+### 9.6 Profiles and account linking (v1.4, Jamfin TV 0.9.3)
+
+**`play_item` / `movienight_start`** take two more optional args:
+- `profile`: a Jellyfin user id of one of `profiles`. Unknown id: `no_profile`. With no profile active it just picks
+  that profile; with another one active Jamfin switches to it first, the way the picker does (and waits up to 5 s
+  for the switch).
+- `force` (bool, default `false`): Jamfin never switches away from another profile's open playback (`player.state`
+  `playing` / `paused` / `buffering` / `unknown`; a preview doesn't count) unless `force` is `true`. Otherwise
+  `busy_other_profile` with `error.data` `{profile_name, title, position_s}` (`title` `null` for a private profile).
+- `play_item` only: `trailer` (bool): plays the item's first local trailer as a **preview** (`player.preview`, no
+  `player.state` change, no pre-show, no events). Result `{action: "trailer", id}`; `no_trailer` when there is none.
+  Not with `channel` (`invalid_args`); `start` is ignored.
+
+**`link_account {code, profile, requester}`**: asks the TV to approve a Jellyfin **Quick Connect** code for one of
+its profiles, e.g. to sign a Home Assistant user in to Jellyfin. `code`: 4-12 letters/digits; `profile`: a user id
+of `profiles`; `requester`: 1-64 characters, shown on the TV.
+- The TV shows "Link Home Assistant user *requester* to *profile name*?" with **Cancel** (focused) and **Link**. The
+  code is not shown.
+- Only **Link** calls `POST /QuickConnect/Authorize?code=` on the server with that profile's own token. The token
+  never appears in this API.
+- The result is immediate, `{status: "prompted", timeout_s: 60}`; the outcome comes as the event `link_account`
+  (section 8.1): `approved`, `declined` (Cancel / BACK), `timeout` (60 s without an answer) or `error` (the server
+  refused the code).
+- Refused with `not_in_foreground` (Jamfin not on screen), `no_profile` (unknown profile), `rate_limited` (more than
+  3 requests in 10 minutes; `retry_after`) and `busy` (something plays, or a prompt already shows); `busy` and
+  `rate_limited` are also sent as the event.
+
 ---
 
 ## 10. Reconnect and lifecycle rules
@@ -1246,7 +1304,8 @@ Beta 4 (`docs/beta4-ha.md` in Jamfin) connects **out** to HA with a long-lived a
 
 - The API major is in the path (`/api/v1/`), in TXT `api`, in `/info` (`api`, `api_versions`) and in `hello.api`.
 - **`api_minor`** (in `/info` and `hello`, from Jamfin TV 0.8.6) counts additive revisions of v1: absent = 0, `1` =
-  section 9.4, `2` = sections 7.8 and 9.5, `3` = posters, resume points, `movienight_themes` and `intermission`.
+  section 9.4, `2` = sections 7.8 and 9.5, `3` = posters, resume points, `movienight_themes` and `intermission`, `4` = profiles, `server` and `link_account`
+(section 9.6).
   Clients still go by `hello.capabilities`, not by the number.
 - **Additive changes stay v1:** new fields, new event types, new commands, new optional args, new enum values, new
   `features`. Clients MUST ignore unknown fields and events and treat unknown enum values as unknown. A client

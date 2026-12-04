@@ -155,6 +155,11 @@ class JamfinClient:
         self.art_token = secrets.token_urlsafe(32)
         self._browse_art: OrderedDict[str, ImageRef] = OrderedDict()
         self.themes: list[dict[str, Any]] | None = None
+        # 0.5.0: set when a new hello arrives or Jamfin reports itself in front (launch + retry)
+        self.launch_entity: str | None = None
+        self.launch_option: str | None = None
+        self._front = asyncio.Event()
+        self._new_hello = False
         self._themes_task: asyncio.Task[None] | None = None
 
     # ------------------------------------------------------------------ listeners
@@ -464,6 +469,7 @@ class JamfinClient:
                 listener()
         if self.on_hello is not None:
             self.on_hello(hello)
+        self._new_hello = True
 
     @callback
     def _handle_state(self, msg: Mapping[str, Any]) -> None:
@@ -489,6 +495,9 @@ class JamfinClient:
             self._async_schedule_themes()
         if not self.connected:
             self._set_connected()
+        if self._new_hello or new.app_state == "foreground":
+            # A launch waits for this: a fresh connection's first state, or Jamfin in front
+            self._front.set()
         for listener in list(self._state_listeners):
             listener(previous, new)
         self._notify()
@@ -580,7 +589,31 @@ class JamfinClient:
         error = error if isinstance(error, Mapping) else {}
         code = error.get("code") if isinstance(error.get("code"), str) else "internal"
         message_text = error.get("message")
-        raise JamfinCommandError(code, message_text if isinstance(message_text, str) else None)
+        details = error.get("data")
+        raise JamfinCommandError(
+            code,
+            message_text if isinstance(message_text, str) else None,
+            details if isinstance(details, Mapping) else None,
+        )
+
+    # ------------------------------------------------------------------ launch + retry
+
+    @callback
+    def async_arm_launch(self) -> None:
+        """Before a launch: forget earlier hellos and states; wake a waiting reconnect."""
+        self._new_hello = False
+        self._front.clear()
+
+    async def async_wait_front(self, timeout: float) -> bool:
+        """Wait for the next hello (then its first state) or Jamfin in front (False on timeout)."""
+        if not self.connected:
+            self._wake.set()
+        try:
+            async with asyncio.timeout(timeout):
+                await self._front.wait()
+        except TimeoutError:
+            return False
+        return self.connected
 
     # ------------------------------------------------------------------ movie night themes
 
@@ -654,6 +687,12 @@ class JamfinClient:
             for film in films:
                 if film is not None and film.id == item_id and film.poster is not None:
                     return film.poster
+        if kind == "profile" and state is not None:
+            # API v1.4: the pictures of the profiles signed in on the TV
+            for profile in state.profiles:
+                if profile.id == item_id:
+                    return profile.picture
+            return None
         return self._browse_art.get(f"{kind}/{item_id}")
 
     async def async_fetch_image(self, ref: ImageRef) -> tuple[bytes, str] | None:

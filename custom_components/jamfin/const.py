@@ -25,6 +25,13 @@ CONF_PIN: Final = "pin"
 
 # Options
 CONF_MEDIA_PLAYER: Final = "media_player"
+# 0.5.0: an entity that starts Jamfin on the TV (a button, or an app-launch select) and the
+# select's option; used to retry a command once when Jamfin is offline or not in front
+CONF_LAUNCH_ENTITY: Final = "launch_entity"
+CONF_LAUNCH_OPTION: Final = "launch_option"
+LAUNCH_DOMAINS: Final = ("button", "input_button", "select", "input_select", "script")
+# How long a launch may take before the command's own error is raised (seconds)
+LAUNCH_WAIT: Final = 15.0
 
 # Home Assistant bus event fired for every Jamfin moment and derived transition
 EVENT_JAMFIN: Final = "jamfin_event"
@@ -41,6 +48,8 @@ MOMENT_EVENTS: Final = (
     "item_finished",
     # API v1.3 documents it; only Jamfin TV Beta sends it (Cinema extras)
     "intermission",
+    # API v1.4: the outcome of jamfin.link_account (approved, declined, timeout, ...)
+    "link_account",
 )
 # Protocol events that are device triggers / bus events only (too frequent for the entity)
 TRIGGER_ONLY_EVENTS: Final = ("segment_started", "chapter_changed")
@@ -90,6 +99,8 @@ FEATURE_IMAGES: Final = "images"
 FEATURE_COLORS: Final = "colors"
 FEATURE_DISC_RELAY: Final = "disc_relay"
 FEATURE_MOVIENIGHT: Final = "movienight"
+# API v1.4 (Jamfin TV 0.9.3): profiles in the state, profile / force / trailer, link_account
+FEATURE_PROFILES: Final = "profiles"
 
 # HA-proxied pictures (movie night posters, jamfin.browse tiles)
 ART_VIEW_URL: Final = "/api/jamfin/{entry_id}/art/{kind}/{item_id}"

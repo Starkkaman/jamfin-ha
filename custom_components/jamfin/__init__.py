@@ -21,6 +21,8 @@ from .const import (
     CONF_CAPABILITIES,
     CONF_CLIENT_KEY,
     CONF_JAMFIN_ID,
+    CONF_LAUNCH_ENTITY,
+    CONF_LAUNCH_OPTION,
     CONF_MODEL,
     CONF_ZEROCONF_NAME,
     DOMAIN,
@@ -84,6 +86,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: JamfinConfigEntry) -> bo
     )
     client.ha_device_id = device.id
     client.entry_id = entry.entry_id
+    # 0.5.0: start Jamfin with this entity and retry once when it is offline or not in front
+    client.launch_entity = entry.options.get(CONF_LAUNCH_ENTITY) or None
+    client.launch_option = entry.options.get(CONF_LAUNCH_OPTION) or None
     client.on_hello = partial(_async_on_hello, hass, entry, device.id)
     client.on_address_changed = partial(_async_on_address_changed, hass, entry)
     client.on_auth_failed = partial(entry.async_start_reauth, hass)

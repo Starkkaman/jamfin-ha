@@ -104,6 +104,9 @@
     },
     "start_movie_night": {
       "service": "mdi:popcorn"
+    },
+    "link_account": {
+      "service": "mdi:account-key"
     }
   }
 }

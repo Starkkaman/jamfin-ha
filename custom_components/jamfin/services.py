@@ -14,9 +14,10 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, service
 
-from .const import DOMAIN, MOVIENIGHT_CONTROLS, MOVIENIGHT_RATINGS
+from .const import DOMAIN, FEATURE_PROFILES, MOVIENIGHT_CONTROLS, MOVIENIGHT_RATINGS
 from .entity import async_send_command
 from .models import image_ref
 
@@ -29,6 +30,7 @@ SERVICE_START_MOVIE_NIGHT = "start_movie_night"
 SERVICE_MOVIENIGHT_CONTROL = "movienight_control"
 SERVICE_MOVIENIGHT_TRAILER = "movienight_trailer"
 SERVICE_BROWSE = "browse"
+SERVICE_LINK_ACCOUNT = "link_account"
 
 ATTR_JELLYFIN_ITEM_ID = "jellyfin_item_id"
 ATTR_START_POSITION = "start_position"
@@ -44,6 +46,12 @@ ATTR_MAX_MINUTES = "max_minutes"
 ATTR_UNWATCHED_ONLY = "unwatched_only"
 ATTR_COMMAND = "command"
 ATTR_SIDE = "side"
+# API v1.4 (Jamfin TV 0.9.3)
+ATTR_PROFILE = "profile"
+ATTR_FORCE = "force"
+ATTR_TRAILER = "trailer"
+ATTR_CODE = "code"
+ATTR_REQUESTER = "requester"
 MOVIE_NIGHT_OPTIONS = (
     ATTR_PICKS_PER_PLAYER,
     ATTR_MAX_RATING,
@@ -60,6 +68,11 @@ JELLYFIN_ID = probatio.All(
     ),
 )
 POSITION = probatio.All(probatio.Coerce(float), probatio.Range(min=0))
+# A Jellyfin user id; Jamfin answers no_profile when it isn't a profile on the TV
+PROFILE_FIELDS = {
+    probatio.Optional(ATTR_PROFILE): JELLYFIN_ID,
+    probatio.Optional(ATTR_FORCE): cv.boolean,
+}
 
 PLAY_ITEM_SCHEMA = probatio.All(
     probatio.Schema(
@@ -69,6 +82,9 @@ PLAY_ITEM_SCHEMA = probatio.All(
             probatio.Optional(ATTR_START_POSITION): POSITION,
             # true = from the beginning, false = the profile's resume point (the default)
             probatio.Optional(ATTR_FROM_START): cv.boolean,
+            # API v1.4: the item's first local trailer as a preview
+            probatio.Optional(ATTR_TRAILER): cv.boolean,
+            **PROFILE_FIELDS,
         }
     ),
     cv.has_at_most_one_key(ATTR_START_POSITION, ATTR_FROM_START),
@@ -119,6 +135,20 @@ START_MOVIE_NIGHT_SCHEMA = probatio.Schema(
             probatio.Coerce(int), probatio.Any(0, probatio.Range(min=30, max=600))
         ),
         probatio.Optional(ATTR_UNWATCHED_ONLY): cv.boolean,
+        **PROFILE_FIELDS,
+    }
+)
+LINK_ACCOUNT_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
+        # Jellyfin's Quick Connect code (6 digits on 10.9+)
+        probatio.Required(ATTR_CODE): probatio.All(
+            cv.string, str.strip, probatio.Match(r"^[0-9A-Za-z]{4,12}$")
+        ),
+        probatio.Required(ATTR_PROFILE): JELLYFIN_ID,
+        probatio.Optional(ATTR_REQUESTER): probatio.All(
+            cv.string, str.strip, probatio.Length(min=1, max=64)
+        ),
     }
 )
 MOVIENIGHT_CONTROL_SCHEMA = probatio.Schema(
@@ -139,14 +169,31 @@ def _entry(call: ServiceCall) -> JamfinConfigEntry:
     return service.async_get_config_entry(call.hass, DOMAIN, call.data[ATTR_CONFIG_ENTRY_ID])
 
 
+def _profile_args(call: ServiceCall, client: Any, *keys: str) -> dict[str, Any]:
+    """Profile / force (and trailer): API v1.4; an older Jamfin can't, so say so."""
+    args = {key: call.data[key] for key in (ATTR_PROFILE, ATTR_FORCE, *keys) if key in call.data}
+    wanted = [key for key, value in args.items() if value not in (False, None)]
+    capabilities = client.capabilities
+    if wanted and capabilities is not None and FEATURE_PROFILES not in capabilities.features:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="needs_profiles",
+            translation_placeholders={"name": client.name, "option": ", ".join(wanted)},
+        )
+    return args
+
+
 async def _async_play_item(call: ServiceCall) -> None:
     client = _entry(call).runtime_data
     item_id = call.data[ATTR_JELLYFIN_ITEM_ID]
     capabilities = client.capabilities
+    extra = _profile_args(call, client, ATTR_TRAILER)
     if capabilities is not None and "play_item" in capabilities.commands:
         # API v1.1: brings Jamfin to the front when it is in the background
-        args: dict[str, Any] = {"id": item_id}
-        if ATTR_START_POSITION in call.data:
+        args: dict[str, Any] = {"id": item_id, **extra}
+        if call.data.get(ATTR_TRAILER):
+            pass  # a trailer always plays from its start
+        elif ATTR_START_POSITION in call.data:
             args["start_ticks"] = round(call.data[ATTR_START_POSITION] * 10_000_000)
         elif ATTR_FROM_START in call.data:
             # Resume / Play from start (play_item's resume, API v1.1)
@@ -199,8 +246,33 @@ async def _async_browse(call: ServiceCall) -> ServiceResponse:
 
 
 async def _async_start_movie_night(call: ServiceCall) -> None:
+    client = _entry(call).runtime_data
     args = {key: call.data[key] for key in (ATTR_THEME, *MOVIE_NIGHT_OPTIONS) if key in call.data}
-    await async_send_command(_entry(call).runtime_data, "movienight_start", args or None)
+    args |= _profile_args(call, client)
+    await async_send_command(client, "movienight_start", args or None)
+
+
+async def _async_link_account(call: ServiceCall) -> ServiceResponse:
+    """Ask the TV to approve a Jellyfin Quick Connect code for one of its profiles (API v1.4).
+
+    The answer only says the TV shows its prompt; the outcome arrives as the
+    ``link_account`` event (approved / declined / timeout / busy / rate_limited / error).
+    """
+    client = _entry(call).runtime_data
+    requester = call.data.get(ATTR_REQUESTER)
+    if requester is None and call.context.user_id is not None:
+        user = await call.hass.auth.async_get_user(call.context.user_id)
+        requester = user.name if user is not None else None
+    data = await async_send_command(
+        client,
+        "link_account",
+        {
+            ATTR_CODE: call.data[ATTR_CODE],
+            ATTR_PROFILE: call.data[ATTR_PROFILE],
+            ATTR_REQUESTER: (requester or "Home Assistant")[:64],
+        },
+    )
+    return {"status": data.get("status"), "timeout_s": data.get("timeout_s")}
 
 
 async def _async_movienight_control(call: ServiceCall) -> None:
@@ -252,4 +324,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_MOVIENIGHT_TRAILER,
         _async_movienight_trailer,
         schema=MOVIENIGHT_TRAILER_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LINK_ACCOUNT,
+        _async_link_account,
+        schema=LINK_ACCOUNT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )

@@ -568,6 +568,57 @@ class MovieNight:
 
 
 @dataclass(frozen=True, slots=True)
+class Profile:
+    """One profile signed in on the TV (API v1.4, ``profiles``); never a token."""
+
+    id: str
+    name: str | None
+    picture: ImageRef | None = None
+
+    @classmethod
+    def from_dict(cls, data: Any) -> Profile | None:
+        """Parse ``{id, name, picture}``; ``None`` without an id."""
+        data = _dict(data)
+        profile_id = _str(data.get("id"))
+        if profile_id is None:
+            return None
+        return cls(
+            id=profile_id, name=_str(data.get("name")), picture=image_ref(data.get("picture"))
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class JellyfinServer:
+    """The Jellyfin server the TV uses (API v1.4, ``server``); ``url`` = the address in use."""
+
+    id: str | None
+    name: str | None
+    url: str | None
+    addresses: tuple[str, ...] = ()
+
+    @classmethod
+    def from_dict(cls, data: Any) -> JellyfinServer | None:
+        """Parse ``{id, name, url, addresses}``; ``None`` when absent."""
+        if not isinstance(data, Mapping):
+            return None
+        return cls(
+            id=_str(data.get("id")),
+            name=_str(data.get("name")),
+            url=_str(data.get("url")),
+            addresses=tuple(a for a in _list(data.get("addresses")) if isinstance(a, str)),
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the attribute form."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "url": self.url,
+            "addresses": list(self.addresses),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class JamfinState:
     """A full ``state`` object (section 7)."""
 
@@ -588,6 +639,10 @@ class JamfinState:
     segment: Segment | None
     preview: Preview | None = None
     movienight: MovieNight | None = None
+    # API v1.4: who can watch on this TV, who is active (a private profile too), the server
+    profiles: tuple[Profile, ...] = ()
+    active_profile: Profile | None = None
+    server: JellyfinServer | None = None
     raw: Mapping[str, Any] = field(repr=False, default_factory=dict)
 
     @classmethod
@@ -619,6 +674,13 @@ class JamfinState:
             segment=None if private else Segment.from_dict(data.get("segment")),
             preview=Preview.from_dict(player.get("preview"), private=private),
             movienight=MovieNight.from_dict(data.get("movienight"), private=private),
+            profiles=tuple(
+                p
+                for p in (Profile.from_dict(x) for x in _list(data.get("profiles")))
+                if p is not None
+            ),
+            active_profile=Profile.from_dict(data.get("active_profile")),
+            server=JellyfinServer.from_dict(data.get("server")),
             raw=data,
         )
 

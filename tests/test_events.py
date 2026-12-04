@@ -58,6 +58,7 @@ async def test_event_entity(hass: HomeAssistant, fake_jamfin: FakeJamfin) -> Non
         "next_up",
         "item_finished",
         "intermission",
+        "link_account",
     ]
 
     first = state.state
@@ -102,6 +103,7 @@ async def test_device_trigger_list(hass: HomeAssistant, init_integration: MockCo
         "credits_started",
         "next_up",
         "item_finished",
+        "link_account",
         "segment_started",
         "chapter_changed",
         "started_playing",

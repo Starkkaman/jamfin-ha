@@ -13,12 +13,17 @@ pause, resume, end, a matchup's trailer); trailers and the pre-show no longer co
 (with Jamfin TV 0.9.2 or later) the movie night sensor carries the **matchup's and the champion's posters** (served
 by Home Assistant, so they work on a phone away from home) and the **list of themes**, the chapter select lists
 **every chapter**, `jamfin.browse` returns **Continue watching** with resume points, `jamfin.play_item` can
-**resume or start over**, and Jamfin TV Beta's **intermission** is a segment and a moment.
+**resume or start over**, and Jamfin TV Beta's **intermission** is a segment and a moment. From **0.5.0** (with
+Jamfin TV 0.9.3 or later) actions can **pick the TV's profile** (`profile`, `force`), `jamfin.play_item` can play
+a **trailer**, `jamfin.link_account` asks the TV to **approve a Jellyfin Quick Connect code**, the media player
+(and the profile sensor) list the **profiles** (with pictures), the active one and the **Jellyfin server**, and an optional **launch
+entity** brings Jamfin up when an action needs it.
 
-**Status: 0.4.0.** Runs against Jamfin TV's local API (v1; the library, play and movie-night start need API v1.1,
+**Status: 0.5.0.** Runs against Jamfin TV's local API (v1; the library, play and movie-night start need API v1.1,
 Jamfin TV 0.8.6 / beta 0.8.0-beta10.6; the movie night sensor and host actions need API v1.2, Jamfin TV 0.9.1 /
 beta 0.9.0-beta11.1; posters, themes, resume points and the intermission need API v1.3, Jamfin TV 0.9.2 / beta
-0.9.0-beta11.2). The test suite uses a fake Jamfin server that implements
+0.9.0-beta11.2; profiles, trailers and account linking need API v1.4, Jamfin TV 0.9.3 / beta 0.9.0-beta11.3). The
+test suite uses a fake Jamfin server that implements
 [docs/PROTOCOL.md](docs/PROTOCOL.md). Targets Home Assistant
 2026.11; the test suite runs on Home Assistant 2026.10.4 (the newest `pytest-homeassistant-custom-component` build).
 
@@ -117,6 +122,20 @@ All of these are also fired on the bus as `jamfin_event` with `device_id`, `jamf
   side; it never votes. "Doesn't fit movie night's current step" when the step doesn't allow it.
 - `jamfin.movienight_trailer`: `config_entry_id`, `side` (`a` / `b`): the trailer of that film in the current matchup,
   as a preview (Playback stays `idle`, so no playing scene).
+- Profiles (Jamfin TV 0.9.3+): `jamfin.play_item` and `jamfin.start_movie_night` take an optional `profile` (a
+  Jellyfin user id from the media player's `profiles` attribute) and `force`. Jamfin switches to that profile first, as the
+  picker does, but never away from another profile's playback unless `force` is on: "Robin is watching … on
+  Example TV" otherwise. `jamfin.play_item` with `trailer: true` plays the item's trailer as a preview.
+- `jamfin.link_account` (Jamfin TV 0.9.3+, returns a response): `config_entry_id`, `code` (a Jellyfin Quick Connect
+  code), `profile`, optional `requester` (defaults to your Home Assistant user name). The TV asks "Link Home
+  Assistant user … to …?" (Cancel focused); only **Link** approves the code with that profile. Returns
+  `{status: "prompted", timeout_s: 60}`; the outcome is the `link_account` moment (`approved`, `declined`,
+  `timeout`, `busy`, `rate_limited`, `error`). Refused while something plays and after 3 requests in 10 minutes.
+
+**Launch entity** (option): a button, script, or an app select (for example the Android TV integration's) that
+starts Jamfin. When an action fails because Jamfin isn't on screen or the TV is offline, it is triggered (a select
+picks its option naming Jamfin, or the *Launch option* you set), Home Assistant waits up to 15 s for Jamfin and
+tries once more; otherwise the original error stays.
 
 Errors come back as readable messages, for example "Jamfin has to be on screen on Example TV for this" when
 `play_item` or *Go home* is used while Jamfin is in the background (pause, seek, skip and tracks work as long as a

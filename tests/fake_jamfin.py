@@ -108,6 +108,8 @@ class FakeJamfin:
         app.router.add_get("/api/v1/art/{kind}/{item_id}", self._art)
         app.router.add_get("/api/v1/ws", self._ws)
         app.router.add_get("/jellyfin/Items/{item_id}/Images/{rest:.*}", self._jellyfin_image)
+        # API v1.4: profile pictures
+        app.router.add_get("/jellyfin/Users/{user_id}/Images/{rest:.*}", self._jellyfin_image)
         return app
 
     async def start(self) -> None:

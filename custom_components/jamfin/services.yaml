@@ -25,6 +25,21 @@ play_item:
       example: true
       selector:
         boolean:
+    trailer:
+      required: false
+      example: true
+      selector:
+        boolean:
+    profile:
+      required: false
+      example: "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      selector:
+        text:
+    force:
+      required: false
+      example: false
+      selector:
+        boolean:
 browse:
   fields:
     config_entry_id: *config_entry_id
@@ -100,6 +115,16 @@ start_movie_night:
       example: true
       selector:
         boolean:
+    profile:
+      required: false
+      example: "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      selector:
+        text:
+    force:
+      required: false
+      example: false
+      selector:
+        boolean:
 movienight_control:
   fields:
     config_entry_id: *config_entry_id
@@ -120,3 +145,21 @@ movienight_trailer:
         select:
           translation_key: movienight_side
           options: ["a", "b"]
+link_account:
+  fields:
+    config_entry_id: *config_entry_id
+    code:
+      required: true
+      example: "123456"
+      selector:
+        text:
+    profile:
+      required: true
+      example: "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      selector:
+        text:
+    requester:
+      required: false
+      example: "Ada"
+      selector:
+        text:

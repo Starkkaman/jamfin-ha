@@ -24,7 +24,7 @@ from .const import (
     PRIVATE,
     SEGMENT_KINDS,
 )
-from .entity import JamfinEntity, async_add_gated_entities
+from .entity import JamfinEntity, async_add_gated_entities, profile_attributes
 from .models import FilmColors, JamfinState, NightFilm
 
 if TYPE_CHECKING:
@@ -227,6 +227,7 @@ SENSORS: tuple[JamfinSensorEntityDescription, ...] = (
         translation_key="profile",
         value_fn=_profile,
         attrs_fn=lambda state: {"profile_id": state.profile_id, "private": state.private},
+        client_attrs_fn=profile_attributes,
     ),
     JamfinSensorEntityDescription(
         key="media_kind",
@@ -284,7 +285,8 @@ class JamfinSensor(JamfinEntity, SensorEntity):
     entity_description: JamfinSensorEntityDescription
     # The movie night join address holds the night's token: never in the recorder's history.
     # The theme list is static and long: not recorded either.
-    _unrecorded_attributes = frozenset({"join_url", "themes"})
+    # Profile pictures carry this run's art token: not recorded either.
+    _unrecorded_attributes = frozenset({"join_url", "themes", "profiles"})
 
     @property
     def native_value(self) -> StateType:

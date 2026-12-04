@@ -26,7 +26,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import JamfinConfigEntry
 from .const import CONF_MEDIA_PLAYER, DOMAIN
-from .entity import JamfinEntity, async_send_command
+from .entity import JamfinEntity, async_send_command, profile_attributes
 from .models import ImageRef, Media
 
 PARALLEL_UPDATES = 1
@@ -98,6 +98,7 @@ class JamfinMediaPlayer(JamfinEntity, MediaPlayerEntity):
     _attr_translation_key = "jamfin"
     _attr_device_class = MediaPlayerDeviceClass.TV
     _attr_media_image_remotely_accessible = False
+    _unrecorded_attributes = frozenset({"profiles"})
 
     def __init__(self, entry: JamfinConfigEntry) -> None:
         """Initialise."""
@@ -208,7 +209,7 @@ class JamfinMediaPlayer(JamfinEntity, MediaPlayerEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Privacy flag and the Jamfin kind."""
+        """Privacy flag, the Jamfin kind, the TV's profiles and server (API v1.4)."""
         if (state := self.jamfin_state) is None:
             return None
         media = state.media
@@ -216,7 +217,7 @@ class JamfinMediaPlayer(JamfinEntity, MediaPlayerEntity):
             "private": state.private,
             "kind": media.kind if media else None,
             "source": state.source,
-        }
+        } | profile_attributes(state, self.jamfin)
 
     async def async_media_play(self) -> None:
         """Play."""

@@ -20,6 +20,7 @@ from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import instance_id
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig, TextSelector
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .api import JamfinApi, JamfinApiError, JamfinConnectionError, JamfinError
@@ -28,12 +29,15 @@ from .const import (
     CONF_CLIENT_ID,
     CONF_CLIENT_KEY,
     CONF_JAMFIN_ID,
+    CONF_LAUNCH_ENTITY,
+    CONF_LAUNCH_OPTION,
     CONF_MEDIA_PLAYER,
     CONF_MODEL,
     CONF_PIN,
     CONF_ZEROCONF_NAME,
     DEFAULT_PORT,
     DOMAIN,
+    LAUNCH_DOMAINS,
     LOGGER,
     SUPPORTED_API_VERSIONS,
     ZEROCONF_TYPE,
@@ -343,16 +347,31 @@ class JamfinConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class JamfinOptionsFlow(OptionsFlowWithReload):
-    """Turn the Jamfin media player on or off."""
+    """The Jamfin media player on or off; the entity that launches Jamfin (0.5.0)."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Show the toggle."""
+        """Show the options."""
         if user_input is not None:
             return self.async_create_entry(data=user_input)
-        current = self.config_entry.options.get(CONF_MEDIA_PLAYER, True)
+        options = self.config_entry.options
+        current = options.get(CONF_MEDIA_PLAYER, True)
+        launch: dict[str, Any] = {}
+        if options.get(CONF_LAUNCH_ENTITY):
+            launch["suggested_value"] = options[CONF_LAUNCH_ENTITY]
+        launch_option: dict[str, Any] = {}
+        if options.get(CONF_LAUNCH_OPTION):
+            launch_option["suggested_value"] = options[CONF_LAUNCH_OPTION]
         return self.async_show_form(
             step_id="init",
             data_schema=probatio.Schema(
-                {probatio.Required(CONF_MEDIA_PLAYER, default=current): bool}
+                {
+                    probatio.Required(CONF_MEDIA_PLAYER, default=current): bool,
+                    probatio.Optional(CONF_LAUNCH_ENTITY, description=launch): EntitySelector(
+                        EntitySelectorConfig(domain=list(LAUNCH_DOMAINS))
+                    ),
+                    probatio.Optional(
+                        CONF_LAUNCH_OPTION, description=launch_option
+                    ): TextSelector(),
+                }
             ),
         )

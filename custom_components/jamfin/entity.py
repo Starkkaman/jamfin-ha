@@ -12,7 +12,7 @@ from homeassistant.helpers.entity import Entity, EntityDescription
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import JamfinCommandError, JamfinNotConnectedError
-from .const import DOMAIN
+from .const import DOMAIN, LAUNCH_WAIT, LOGGER
 from .models import Capabilities, JamfinState
 
 if TYPE_CHECKING:
@@ -36,8 +36,16 @@ COMMAND_ERROR_CODES = frozenset(
         "internal",
         "private",
         "not_now",
+        # API v1.4
+        "busy_other_profile",
+        "no_trailer",
     }
 )
+# (command, code) pairs with a message of their own
+_COMMAND_KEYS = {
+    ("link_account", "busy"): "link_busy",
+    ("link_account", "rate_limited"): "link_rate_limited",
+}
 # The JamFin Agent's review wrote the foreground error as "not_foreground"; treat both alike.
 _CODE_ALIASES = {"not_foreground": "not_in_foreground"}
 _VALIDATION_CODES = frozenset({"invalid_args", "unknown_command"})
@@ -46,29 +54,116 @@ _VALIDATION_CODES = frozenset({"invalid_args", "unknown_command"})
 async def async_send_command(
     client: JamfinClient, command: str, args: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Send a command; turn protocol errors into translated Home Assistant errors."""
+    """Send a command; turn protocol errors into translated Home Assistant errors.
+
+    With a launch entity set (options): when Jamfin is offline or not in front, start it,
+    wait for its next hello (or for it to come to the front, max ``LAUNCH_WAIT`` s) and
+    send the command once more; otherwise the original error is raised.
+    """
     try:
-        return await client.async_command(command, args)
-    except JamfinNotConnectedError as err:
-        raise HomeAssistantError(
+        return await _async_send(client, command, args)
+    except (JamfinNotConnectedError, JamfinCommandError) as err:
+        if not _launchable(client, err) or not await async_launch(client):
+            raise _translate(client, command, err) from err
+        LOGGER.debug("%s: Jamfin launched; sending %s again", client.name, command)
+    try:
+        return await _async_send(client, command, args)
+    except (JamfinNotConnectedError, JamfinCommandError) as err:
+        raise _translate(client, command, err) from err
+
+
+async def _async_send(
+    client: JamfinClient, command: str, args: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    return await client.async_command(command, args)
+
+
+def _launchable(client: JamfinClient, err: Exception) -> bool:
+    if client.launch_entity is None:
+        return False
+    if isinstance(err, JamfinNotConnectedError):
+        return True
+    return isinstance(err, JamfinCommandError) and (
+        _CODE_ALIASES.get(err.code, err.code) == "not_in_foreground"
+    )
+
+
+async def async_launch(client: JamfinClient) -> bool:
+    """Start Jamfin with the launch entity; True once it answered within ``LAUNCH_WAIT`` s."""
+    entity_id = client.launch_entity
+    if entity_id is None:
+        return False
+    hass = client.hass
+    domain = entity_id.split(".", 1)[0]
+    data: dict[str, Any] = {"entity_id": entity_id}
+    if domain in ("button", "input_button"):
+        service_name = "press"
+    elif domain in ("select", "input_select"):
+        option = client.launch_option or _jamfin_option(hass.states.get(entity_id))
+        if option is None:
+            LOGGER.warning("%s: %s has no Jamfin option to launch", client.name, entity_id)
+            return False
+        service_name, data["option"] = "select_option", option
+    elif domain == "script":
+        service_name = "turn_on"
+    else:
+        domain, service_name = "homeassistant", "turn_on"
+    client.async_arm_launch()
+    try:
+        await hass.services.async_call(domain, service_name, data, blocking=True)
+    except HomeAssistantError as err:
+        LOGGER.warning("%s: launching Jamfin with %s failed: %s", client.name, entity_id, err)
+        return False
+    return await client.async_wait_front(LAUNCH_WAIT)
+
+
+def _jamfin_option(state: Any) -> str | None:
+    """Return the app-launch select's Jamfin entry (the first option naming Jamfin)."""
+    options = state.attributes.get("options") if state is not None else None
+    if not isinstance(options, list):
+        return None
+    return next((o for o in options if isinstance(o, str) and "jamfin" in o.lower()), None)
+
+
+def _translate(client: JamfinClient, command: str, err: Exception) -> HomeAssistantError:
+    if not isinstance(err, JamfinCommandError):
+        return HomeAssistantError(
             translation_domain=DOMAIN,
             translation_key="not_connected",
             translation_placeholders={"name": client.name},
-        ) from err
-    except JamfinCommandError as err:
-        code = _CODE_ALIASES.get(err.code, err.code)
-        key = f"command_{code}" if code in COMMAND_ERROR_CODES else "command_failed"
-        error_cls = ServiceValidationError if code in _VALIDATION_CODES else HomeAssistantError
-        raise error_cls(
-            translation_domain=DOMAIN,
-            translation_key=key,
-            translation_placeholders={
-                "name": client.name,
-                "command": command,
-                "code": err.code,
-                "message": err.message or "",
-            },
-        ) from err
+        )
+    code = _CODE_ALIASES.get(err.code, err.code)
+    key = _COMMAND_KEYS.get((command, code)) or (
+        f"command_{code}" if code in COMMAND_ERROR_CODES else "command_failed"
+    )
+    error_cls = ServiceValidationError if code in _VALIDATION_CODES else HomeAssistantError
+    placeholders = {
+        "name": client.name,
+        "command": command,
+        "code": err.code,
+        "message": err.message or "",
+    }
+    if code == "busy_other_profile":
+        # who plays what (the title is withheld for a private profile)
+        position = err.data.get("position_s")
+        placeholders |= {
+            "profile_name": str(err.data.get("profile_name") or "Another profile"),
+            "title": str(err.data.get("title") or "something"),
+            "position": _clock(position) if isinstance(position, (int, float)) else "?",
+        }
+    error = error_cls(
+        translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders
+    )
+    # The details for automations / the add-on (``err.__cause__.data`` has them too)
+    error.jamfin_code = err.code  # type: ignore[attr-defined]
+    error.jamfin_data = dict(err.data)  # type: ignore[attr-defined]
+    return error
+
+
+def _clock(seconds: float) -> str:
+    total = int(seconds)
+    hours, rest = divmod(total, 3600)
+    return f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours else f"{rest // 60}:{rest % 60:02d}"
 
 
 def requirements_met(capabilities: Capabilities | None, description: EntityDescription) -> bool:
@@ -153,3 +248,20 @@ class JamfinEntity(Entity):
     @callback
     def _handle_client_update(self) -> None:
         self.async_write_ha_state()
+
+
+def profile_attributes(state: JamfinState, client: JamfinClient) -> dict[str, Any]:
+    """Return the TV's profiles (pictures as HA URLs), the active one, the server (API v1.4)."""
+    active = state.active_profile
+    return {
+        "profiles": [
+            {
+                "id": p.id,
+                "name": p.name,
+                "picture": client.art_url("profile", p.id) if p.picture is not None else None,
+            }
+            for p in state.profiles
+        ],
+        "active_profile": {"id": active.id, "name": active.name} if active is not None else None,
+        "server": state.server.as_dict() if state.server is not None else None,
+    }
