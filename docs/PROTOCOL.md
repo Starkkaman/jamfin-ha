@@ -26,6 +26,12 @@ and `trailer` on `play_item` and `profile` / `force` on `movienight_start` (sect
 `link_account` (sections 9.6 and 8); the error codes `busy_other_profile` and `no_trailer`, and `error.data`
 (section 9.2).
 
+**v1.4 note (2026-12-03, Jamfin TV 0.9.4 / beta 0.9.0-beta11.4, jamfin-ha 0.5.1):** profile ids match without case
+or dashes: every `profile` argument may be sent as 32 hex or as a dashed UUID, in either case, and Jamfin compares
+it with `profiles[].id` lower-cased with the dashes removed (0.9.3 refused the dashed form `profiles[]` publishes).
+`link_account` with an id that isn't one of `profiles` answers the new code `unknown_profile` (0.9.3: `no_profile`);
+`no_profile` keeps meaning "the picker or sign-in is showing" (section 9.2).
+
 Agreed between the JamFin Agent and the Home Assistant session; additions from Starkkaman (images, colours) included.
 Where this draft decides something the brief left open, it says so under **Decision** with the reason.
 
@@ -988,6 +994,7 @@ command within **10 s** (`timeout` otherwise); clients SHOULD time out after 15 
 | `not_now` | v1.2: movie night isn't at a step where this command works (e.g. `revote` without a tie). |
 | `busy_other_profile` | v1.4: another profile's playback is open and `force` isn't `true` (section 9.6). `error.data`: `{profile_name, title, position_s}`; `title` is `null` while that profile is private. |
 | `no_trailer` | v1.4: `play_item` with `trailer: true` and the item has no local trailer. |
+| `unknown_profile` | v1.4 (Jamfin TV 0.9.4): `link_account`'s `profile` is none of `profiles` ("No profile with that id on this TV."). |
 | `timeout` | Not done within 10 s. |
 | `internal` | Bug. |
 
@@ -1156,7 +1163,7 @@ Jamfin on screen.
 ### 9.6 Profiles and account linking (v1.4, Jamfin TV 0.9.3)
 
 **`play_item` / `movienight_start`** take two more optional args:
-- `profile`: a Jellyfin user id of one of `profiles`. Unknown id: `no_profile`. With no profile active it just picks
+- `profile`: a Jellyfin user id of one of `profiles` (matched without case or dashes, Jamfin TV 0.9.4). Unknown id: `no_profile`. With no profile active it just picks
   that profile; with another one active Jamfin switches to it first, the way the picker does (and waits up to 5 s
   for the switch).
 - `force` (bool, default `false`): Jamfin never switches away from another profile's open playback (`player.state`
@@ -1168,7 +1175,7 @@ Jamfin on screen.
 
 **`link_account {code, profile, requester}`**: asks the TV to approve a Jellyfin **Quick Connect** code for one of
 its profiles, e.g. to sign a Home Assistant user in to Jellyfin. `code`: 4-12 letters/digits; `profile`: a user id
-of `profiles`; `requester`: 1-64 characters, shown on the TV.
+of `profiles` (matched without case or dashes, Jamfin TV 0.9.4); `requester`: 1-64 characters, shown on the TV.
 - The TV shows "Link Home Assistant user *requester* to *profile name*?" with **Cancel** (focused) and **Link**. The
   code is not shown.
 - Only **Link** calls `POST /QuickConnect/Authorize?code=` on the server with that profile's own token. The token
@@ -1176,7 +1183,7 @@ of `profiles`; `requester`: 1-64 characters, shown on the TV.
 - The result is immediate, `{status: "prompted", timeout_s: 60}`; the outcome comes as the event `link_account`
   (section 8.1): `approved`, `declined` (Cancel / BACK), `timeout` (60 s without an answer) or `error` (the server
   refused the code).
-- Refused with `not_in_foreground` (Jamfin not on screen), `no_profile` (unknown profile), `rate_limited` (more than
+- Refused with `not_in_foreground` (Jamfin not on screen), `unknown_profile` (an id that isn't one of `profiles`; Jamfin TV 0.9.3 said `no_profile`), `rate_limited` (more than
   3 requests in 10 minutes; `retry_after`) and `busy` (something plays, or a prompt already shows); `busy` and
   `rate_limited` are also sent as the event.
 

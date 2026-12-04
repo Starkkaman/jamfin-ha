@@ -47,7 +47,7 @@ from .const import (
     RESOLVE_AFTER_FAILURES,
     SUPPORTED_API_VERSIONS,
 )
-from .models import Capabilities, Hello, ImageRef, JamfinState, parse_time
+from .models import Capabilities, Hello, ImageRef, JamfinState, parse_time, same_id
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -690,7 +690,7 @@ class JamfinClient:
         if kind == "profile" and state is not None:
             # API v1.4: the pictures of the profiles signed in on the TV
             for profile in state.profiles:
-                if profile.id == item_id:
+                if same_id(profile.id, item_id):
                     return profile.picture
             return None
         return self._browse_art.get(f"{kind}/{item_id}")

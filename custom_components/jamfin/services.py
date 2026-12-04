@@ -68,7 +68,8 @@ JELLYFIN_ID = probatio.All(
     ),
 )
 POSITION = probatio.All(probatio.Coerce(float), probatio.Range(min=0))
-# A Jellyfin user id; Jamfin answers no_profile when it isn't a profile on the TV
+# A Jellyfin user id (any case, dashed or not); Jamfin answers no_profile when it isn't a profile
+# on the TV (link_account: unknown_profile since Jamfin TV 0.9.4)
 PROFILE_FIELDS = {
     probatio.Optional(ATTR_PROFILE): JELLYFIN_ID,
     probatio.Optional(ATTR_FORCE): cv.boolean,

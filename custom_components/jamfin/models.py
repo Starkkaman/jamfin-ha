@@ -27,6 +27,20 @@ from .const import (
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
+def id_key(value: str | None) -> str | None:
+    """Return the form Jellyfin ids are compared in: lower case, no dashes."""
+    if not isinstance(value, str):
+        return None
+    key = value.strip().lower().replace("-", "")
+    return key or None
+
+
+def same_id(a: str | None, b: str | None) -> bool:
+    """Return whether two Jellyfin ids match, whatever their case or dashes."""
+    key = id_key(a)
+    return key is not None and key == id_key(b)
+
+
 def _str(value: Any) -> str | None:
     return value if isinstance(value, str) else None
 

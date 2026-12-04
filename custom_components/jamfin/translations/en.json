@@ -416,14 +416,23 @@
     "command_busy_other_profile": {
       "message": "{profile_name} is watching {title} on {name} ({position}). Send force to switch profiles anyway."
     },
+    "command_unknown_profile": {
+      "message": "That Jellyfin profile isn't signed in on {name}."
+    },
     "command_no_trailer": {
       "message": "That item has no local trailer on {name}."
     },
     "link_busy": {
-      "message": "{name} is playing something or already asking about a link. Try again when nothing plays."
+      "message": "{name} is playing something or already asking about a link. Try again when nothing plays. Jamfin: {message}"
     },
     "link_rate_limited": {
-      "message": "{name} took 3 link requests in the last 10 minutes. Try again later."
+      "message": "{name} took 3 link requests in the last 10 minutes. Try again later. Jamfin: {message}"
+    },
+    "link_not_in_foreground": {
+      "message": "Jamfin has to be on screen on {name} to link an account. Jamfin: {message}"
+    },
+    "link_unknown_profile": {
+      "message": "That Jellyfin profile isn't signed in on {name}. Jamfin: {message}"
     },
     "needs_profiles": {
       "message": "{name} needs Jamfin TV 0.9.3 or later for {option}."

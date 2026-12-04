@@ -39,13 +39,21 @@ COMMAND_ERROR_CODES = frozenset(
         # API v1.4
         "busy_other_profile",
         "no_trailer",
+        # API v1.4, Jamfin TV 0.9.4: link_account's profile isn't one of the TV's
+        "unknown_profile",
     }
 )
 # (command, code) pairs with a message of their own
 _COMMAND_KEYS = {
     ("link_account", "busy"): "link_busy",
     ("link_account", "rate_limited"): "link_rate_limited",
+    ("link_account", "not_in_foreground"): "link_not_in_foreground",
+    ("link_account", "unknown_profile"): "link_unknown_profile",
+    # Jamfin TV 0.9.3 answered an unknown link_account profile with no_profile
+    ("link_account", "no_profile"): "link_unknown_profile",
 }
+# Commands whose every error carries Jamfin's own message (the rest fall back to command_failed)
+_MESSAGE_COMMANDS = frozenset({"link_account"})
 # The JamFin Agent's review wrote the foreground error as "not_foreground"; treat both alike.
 _CODE_ALIASES = {"not_foreground": "not_in_foreground"}
 _VALIDATION_CODES = frozenset({"invalid_args", "unknown_command"})
@@ -134,7 +142,9 @@ def _translate(client: JamfinClient, command: str, err: Exception) -> HomeAssist
         )
     code = _CODE_ALIASES.get(err.code, err.code)
     key = _COMMAND_KEYS.get((command, code)) or (
-        f"command_{code}" if code in COMMAND_ERROR_CODES else "command_failed"
+        f"command_{code}"
+        if code in COMMAND_ERROR_CODES and command not in _MESSAGE_COMMANDS
+        else "command_failed"
     )
     error_cls = ServiceValidationError if code in _VALIDATION_CODES else HomeAssistantError
     placeholders = {

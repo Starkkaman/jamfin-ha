@@ -19,7 +19,7 @@ a **trailer**, `jamfin.link_account` asks the TV to **approve a Jellyfin Quick C
 (and the profile sensor) list the **profiles** (with pictures), the active one and the **Jellyfin server**, and an optional **launch
 entity** brings Jamfin up when an action needs it.
 
-**Status: 0.5.0.** Runs against Jamfin TV's local API (v1; the library, play and movie-night start need API v1.1,
+**Status: 0.5.1.** Runs against Jamfin TV's local API (v1; the library, play and movie-night start need API v1.1,
 Jamfin TV 0.8.6 / beta 0.8.0-beta10.6; the movie night sensor and host actions need API v1.2, Jamfin TV 0.9.1 /
 beta 0.9.0-beta11.1; posters, themes, resume points and the intermission need API v1.3, Jamfin TV 0.9.2 / beta
 0.9.0-beta11.2; profiles, trailers and account linking need API v1.4, Jamfin TV 0.9.3 / beta 0.9.0-beta11.3). The
@@ -131,6 +131,8 @@ All of these are also fired on the bus as `jamfin_event` with `device_id`, `jamf
   Assistant user … to …?" (Cancel focused); only **Link** approves the code with that profile. Returns
   `{status: "prompted", timeout_s: 60}`; the outcome is the `link_account` moment (`approved`, `declined`,
   `timeout`, `busy`, `rate_limited`, `error`). Refused while something plays and after 3 requests in 10 minutes.
+  A refusal includes Jamfin's own message; an id that isn't one of the TV's profiles says "That Jellyfin profile
+  isn't signed in on …". Profile ids may be dashed or not, in any case (Jamfin TV 0.9.4+).
 
 **Launch entity** (option): a button, script, or an app select (for example the Android TV integration's) that
 starts Jamfin. When an action fails because Jamfin isn't on screen or the TV is offline, it is triggered (a select

@@ -17,6 +17,7 @@ from custom_components.jamfin.const import (
     DOMAIN,
     EVENT_JAMFIN,
 )
+from custom_components.jamfin.models import same_id
 from homeassistant.const import ATTR_CONFIG_ENTRY_ID
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
@@ -246,7 +247,11 @@ async def test_link_account(hass: HomeAssistant, fake_jamfin: FakeJamfin) -> Non
     for code, key in (
         ("rate_limited", "link_rate_limited"),
         ("busy", "link_busy"),
-        ("not_in_foreground", "command_not_in_foreground"),
+        ("not_in_foreground", "link_not_in_foreground"),
+        # Jamfin TV 0.9.4: an unknown profile is unknown_profile; 0.9.3 said no_profile
+        ("unknown_profile", "link_unknown_profile"),
+        ("no_profile", "link_unknown_profile"),
+        ("internal", "command_failed"),
     ):
         _fail(fake_jamfin, "link_account", code)
         with pytest.raises(HomeAssistantError) as err:
@@ -257,6 +262,28 @@ async def test_link_account(hass: HomeAssistant, fake_jamfin: FakeJamfin) -> Non
                 blocking=True,
             )
         assert err.value.translation_key == key
+        # Jamfin's own message is part of every link_account error
+        assert "No." in str(err.value)
+        assert err.value.jamfin_code == code
+    _fail(fake_jamfin, "link_account", "unknown_profile")
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            DOMAIN,
+            "link_account",
+            {ATTR_CONFIG_ENTRY_ID: _entry_id(hass), "code": "123456", "profile": SAM},
+            blocking=True,
+        )
+    assert str(err.value) == "That Jellyfin profile isn't signed in on Example TV. Jamfin: No."
+    # Other commands keep "pick a profile first" for no_profile
+    _fail(fake_jamfin, "play_item", "no_profile")
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            DOMAIN,
+            "play_item",
+            {ATTR_CONFIG_ENTRY_ID: _entry_id(hass), "jellyfin_item_id": FILM, "profile": SAM},
+            blocking=True,
+        )
+    assert err.value.translation_key == "command_no_profile"
 
     bus: list[Any] = []
     hass.bus.async_listen(EVENT_JAMFIN, bus.append)
@@ -400,3 +427,14 @@ async def test_without_a_launch_entity_nothing_is_launched(
         )
     assert err.value.translation_key == "command_not_in_foreground"
     assert len([c for c in fake_jamfin.commands if c["command"] == "play_item"]) == 1
+
+
+def test_profile_ids_match_without_case_or_dashes() -> None:
+    """Jellyfin ids come as 32 hex and as dashed UUIDs, in either case."""
+    dashed = f"{SAM[:8]}-{SAM[8:12]}-{SAM[12:16]}-{SAM[16:20]}-{SAM[20:]}"
+    assert same_id(dashed, SAM)
+    assert same_id(SAM.upper(), dashed)
+    assert same_id(dashed.upper(), SAM)
+    assert not same_id(SAM, ROBIN)
+    assert not same_id(None, None)
+    assert not same_id("", "")
