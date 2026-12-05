@@ -37,6 +37,9 @@ it with `profiles[].id` lower-cased with the dashes removed (0.9.3 refused the d
 `active_profile: null` and a Home Assistant attribute `jamfin_online: false`. An optional power-on entity turns the
 TV on before the launch + retry when Jamfin is offline.
 
+**jamfin-ha 0.5.3 note (integration side only; the protocol is unchanged):** the media player has a Home Assistant
+attribute `can_launch`, true when a launch or power-on entity is configured in the options.
+
 Agreed between the JamFin Agent and the Home Assistant session; additions from Starkkaman (images, colours) included.
 Where this draft decides something the brief left open, it says so under **Decision** with the reason.
 

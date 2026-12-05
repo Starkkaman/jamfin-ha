@@ -241,3 +241,36 @@ async def test_options_flow_power_entity(
     await hass.async_block_till_done()
     assert init_integration.options[CONF_POWER_ENTITY] == "switch.tv_power"
     assert hass.config_entries.async_get_entry(init_integration.entry_id).domain == DOMAIN
+
+
+# ---------------------------------------------------------------- can_launch
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        ({}, False),
+        ({CONF_LAUNCH_ENTITY: "button.tv_jamfin"}, True),
+        ({CONF_POWER_ENTITY: "switch.tv_power"}, True),
+    ],
+)
+async def test_can_launch(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    fake_jamfin: FakeJamfin,
+    extra: dict[str, Any],
+    expected: bool,
+) -> None:
+    """can_launch follows the options, also after an options change (entry reload)."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(mock_config_entry, options={CONF_MEDIA_PLAYER: True})
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(PLAYER).attributes["can_launch"] is False
+
+    hass.config_entries.async_update_entry(
+        mock_config_entry, options={CONF_MEDIA_PLAYER: True, **extra}
+    )
+    assert await hass.config_entries.async_reload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(PLAYER).attributes["can_launch"] is expected

@@ -25,7 +25,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import JamfinConfigEntry
-from .const import CONF_MEDIA_PLAYER, DOMAIN
+from .const import CONF_LAUNCH_ENTITY, CONF_MEDIA_PLAYER, CONF_POWER_ENTITY, DOMAIN
 from .entity import JamfinEntity, async_send_command, profile_attributes
 from .models import ImageRef, Media
 
@@ -212,14 +212,18 @@ class JamfinMediaPlayer(JamfinEntity, MediaPlayerEntity):
         """Privacy flag, the Jamfin kind, the TV's profiles and server (API v1.4).
 
         Offline (0.5.2): the last server and profiles and ``jamfin_online: false``.
+        0.5.3: ``can_launch`` when a launch or power-on entity is set (options reload the entry).
         """
+        options = self.platform.config_entry.options if self.platform.config_entry else {}
+        can_launch = bool(options.get(CONF_LAUNCH_ENTITY) or options.get(CONF_POWER_ENTITY))
         if (state := self.jamfin_state) is None:
-            return profile_attributes(None, self.jamfin)
+            return profile_attributes(None, self.jamfin) | {"can_launch": can_launch}
         media = state.media
         return {
             "private": state.private,
             "kind": media.kind if media else None,
             "source": state.source,
+            "can_launch": can_launch,
         } | profile_attributes(state, self.jamfin)
 
     async def async_media_play(self) -> None:

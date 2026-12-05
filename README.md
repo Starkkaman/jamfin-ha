@@ -19,7 +19,7 @@ a **trailer**, `jamfin.link_account` asks the TV to **approve a Jellyfin Quick C
 (and the profile sensor) list the **profiles** (with pictures), the active one and the **Jellyfin server**, and an optional **launch
 entity** brings Jamfin up when an action needs it.
 
-**Status: 0.5.2.** Runs against Jamfin TV's local API (v1; the library, play and movie-night start need API v1.1,
+**Status: 0.5.3.** Runs against Jamfin TV's local API (v1; the library, play and movie-night start need API v1.1,
 Jamfin TV 0.8.6 / beta 0.8.0-beta10.6; the movie night sensor and host actions need API v1.2, Jamfin TV 0.9.1 /
 beta 0.9.0-beta11.1; posters, themes, resume points and the intermission need API v1.3, Jamfin TV 0.9.2 / beta
 0.9.0-beta11.2; profiles, trailers and account linking need API v1.4, Jamfin TV 0.9.3 / beta 0.9.0-beta11.3). The
@@ -148,6 +148,8 @@ doesn't come up in time, the action fails with "… didn't come on".
 **While the TV is off** (0.5.2): the media player and the profile sensor keep the last `server`
 (`{id, name, url, addresses}`) and `profiles` (`[{id, name}]`, no pictures) the TV reported, with
 `active_profile: null` and `jamfin_online: false`; online they show the live values and `jamfin_online: true`.
+
+**`can_launch`** (0.5.3): media player attribute, `true` when a launch or power-on entity is set in the options.
 Both are cached in the config entry (written only when they change), so they survive a restart. No tokens are
 cached or shown.
 
