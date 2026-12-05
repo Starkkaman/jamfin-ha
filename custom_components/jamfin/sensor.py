@@ -24,7 +24,12 @@ from .const import (
     PRIVATE,
     SEGMENT_KINDS,
 )
-from .entity import JamfinEntity, async_add_gated_entities, profile_attributes
+from .entity import (
+    JamfinEntity,
+    async_add_gated_entities,
+    profile_attributes,
+    requirements_met,
+)
 from .models import FilmColors, JamfinState, NightFilm
 
 if TYPE_CHECKING:
@@ -45,6 +50,8 @@ class JamfinSensorEntityDescription(SensorEntityDescription):
     attrs_fn: Callable[[JamfinState], dict[str, Any]] | None = None
     # Attributes that need the client too (HA art URLs, the fetched theme list)
     client_attrs_fn: Callable[[JamfinState, JamfinClient], dict[str, Any]] | None = None
+    # 0.5.2: attributes while Jamfin is offline; with it the sensor stays available (unknown)
+    offline_attrs_fn: Callable[[JamfinClient], dict[str, Any]] | None = None
     required_feature: str | None = None
 
 
@@ -228,6 +235,7 @@ SENSORS: tuple[JamfinSensorEntityDescription, ...] = (
         value_fn=_profile,
         attrs_fn=lambda state: {"profile_id": state.profile_id, "private": state.private},
         client_attrs_fn=profile_attributes,
+        offline_attrs_fn=lambda client: {"profile_id": None} | profile_attributes(None, client),
     ),
     JamfinSensorEntityDescription(
         key="media_kind",
@@ -289,6 +297,13 @@ class JamfinSensor(JamfinEntity, SensorEntity):
     _unrecorded_attributes = frozenset({"join_url", "themes", "profiles"})
 
     @property
+    def available(self) -> bool:
+        """Offline too for a sensor with offline attributes (the last server / profiles)."""
+        if self.entity_description.offline_attrs_fn is not None and not self.jamfin.connected:
+            return requirements_met(self.jamfin.capabilities, self.entity_description)
+        return super().available
+
+    @property
     def native_value(self) -> StateType:
         """The sensor value."""
         if (state := self.jamfin_state) is None:
@@ -302,6 +317,8 @@ class JamfinSensor(JamfinEntity, SensorEntity):
         if description.attrs_fn is None:
             return None
         if (state := self.jamfin_state) is None:
+            if description.offline_attrs_fn is not None:
+                return description.offline_attrs_fn(self.jamfin)
             return None
         attrs = description.attrs_fn(state)
         if description.client_attrs_fn is not None:

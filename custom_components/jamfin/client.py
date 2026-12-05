@@ -158,6 +158,15 @@ class JamfinClient:
         # 0.5.0: set when a new hello arrives or Jamfin reports itself in front (launch + retry)
         self.launch_entity: str | None = None
         self.launch_option: str | None = None
+        # 0.5.2: powers the TV on first when Jamfin is offline
+        self.power_entity: str | None = None
+        # 0.5.2: the last server / profiles the TV reported (served while offline);
+        # on_cache_changed(server, profiles) persists them when they change
+        self.cached_server: dict[str, Any] | None = None
+        self.cached_profiles: list[dict[str, Any]] | None = None
+        self.on_cache_changed: (
+            Callable[[dict[str, Any] | None, list[dict[str, Any]] | None], None] | None
+        ) = None
         self._front = asyncio.Event()
         self._new_hello = False
         self._themes_task: asyncio.Task[None] | None = None
@@ -493,6 +502,7 @@ class JamfinClient:
             or (new.movienight is not None and previous.movienight is None)
         ):
             self._async_schedule_themes()
+        self._update_cache(new)
         if not self.connected:
             self._set_connected()
         if self._new_hello or new.app_state == "foreground":
@@ -501,6 +511,21 @@ class JamfinClient:
         for listener in list(self._state_listeners):
             listener(previous, new)
         self._notify()
+
+    @callback
+    def _update_cache(self, state: JamfinState) -> None:
+        """Remember the server and profiles (id + name only); report only real changes."""
+        server = state.server.as_dict() if state.server is not None else None
+        profiles = [{"id": p.id, "name": p.name} for p in state.profiles] or None
+        changed = False
+        if server is not None and server != self.cached_server:
+            self.cached_server = server
+            changed = True
+        if profiles is not None and profiles != self.cached_profiles:
+            self.cached_profiles = profiles
+            changed = True
+        if changed and self.on_cache_changed is not None:
+            self.on_cache_changed(self.cached_server, self.cached_profiles)
 
     @callback
     def _handle_event(self, msg: Mapping[str, Any]) -> None:
@@ -603,6 +628,12 @@ class JamfinClient:
         """Before a launch: forget earlier hellos and states; wake a waiting reconnect."""
         self._new_hello = False
         self._front.clear()
+
+    @callback
+    def async_reconnect_now(self) -> None:
+        """While disconnected: try again now rather than after the backoff (0.5.2)."""
+        if not self.connected:
+            self._wake.set()
 
     async def async_wait_front(self, timeout: float) -> bool:
         """Wait for the next hello (then its first state) or Jamfin in front (False on timeout)."""

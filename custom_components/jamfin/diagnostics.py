@@ -9,9 +9,10 @@ from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 
 from . import JamfinConfigEntry
-from .const import CONF_CLIENT_KEY
+from .const import CONF_CACHED_PROFILES, CONF_CACHED_SERVER, CONF_CLIENT_KEY
 
-TO_REDACT_ENTRY = {CONF_CLIENT_KEY, CONF_HOST}
+# 0.5.2: the cached server and profile names are personal too
+TO_REDACT_ENTRY = {CONF_CLIENT_KEY, CONF_HOST, CONF_CACHED_SERVER, CONF_CACHED_PROFILES}
 
 
 def _redact_state(raw: Any) -> Any:

@@ -209,9 +209,12 @@ class JamfinMediaPlayer(JamfinEntity, MediaPlayerEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Privacy flag, the Jamfin kind, the TV's profiles and server (API v1.4)."""
+        """Privacy flag, the Jamfin kind, the TV's profiles and server (API v1.4).
+
+        Offline (0.5.2): the last server and profiles and ``jamfin_online: false``.
+        """
         if (state := self.jamfin_state) is None:
-            return None
+            return profile_attributes(None, self.jamfin)
         media = state.media
         return {
             "private": state.private,

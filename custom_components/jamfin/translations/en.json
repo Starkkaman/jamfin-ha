@@ -62,12 +62,14 @@
         "data": {
           "media_player": "Media player",
           "launch_entity": "Launch entity",
-          "launch_option": "Launch option"
+          "launch_option": "Launch option",
+          "power_entity": "Power-on entity"
         },
         "data_description": {
           "media_player": "Add a media player for the TV. Off by default when the core Jellyfin integration is set up, because it already shows Jamfin's session as a media player.",
           "launch_entity": "Optional: a button, script or app-launch select that starts Jamfin on the TV. When Jamfin is offline or not on screen, an action presses it, waits up to 15 seconds for Jamfin and tries once more.",
-          "launch_option": "For a select: the option that starts Jamfin. Leave empty to use the first option with Jamfin in its name."
+          "launch_option": "For a select: the option that starts Jamfin. Leave empty to use the first option with Jamfin in its name.",
+          "power_entity": "Optional: a switch, media player, button or script that turns the TV on. When Jamfin is offline, an action turns the TV on first, waits up to 20 seconds for it (8 seconds for a button or script), starts Jamfin with the launch entity, waits up to 15 seconds for Jamfin and tries once more."
         }
       }
     }
@@ -352,6 +354,9 @@
   "exceptions": {
     "auth_failed": {
       "message": "{name} refused this Home Assistant's key. Pair again."
+    },
+    "offline": {
+      "message": "{name} didn't come on: it was turned on with {entity}, but Jamfin did not answer in time."
     },
     "not_connected": {
       "message": "{name} is not connected (the TV is off or Jamfin is not running)."

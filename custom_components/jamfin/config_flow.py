@@ -34,11 +34,13 @@ from .const import (
     CONF_MEDIA_PLAYER,
     CONF_MODEL,
     CONF_PIN,
+    CONF_POWER_ENTITY,
     CONF_ZEROCONF_NAME,
     DEFAULT_PORT,
     DOMAIN,
     LAUNCH_DOMAINS,
     LOGGER,
+    POWER_DOMAINS,
     SUPPORTED_API_VERSIONS,
     ZEROCONF_TYPE,
 )
@@ -347,7 +349,7 @@ class JamfinConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class JamfinOptionsFlow(OptionsFlowWithReload):
-    """The Jamfin media player on or off; the entity that launches Jamfin (0.5.0)."""
+    """The Jamfin media player on or off; the entities that launch Jamfin and power the TV on."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show the options."""
@@ -361,6 +363,9 @@ class JamfinOptionsFlow(OptionsFlowWithReload):
         launch_option: dict[str, Any] = {}
         if options.get(CONF_LAUNCH_OPTION):
             launch_option["suggested_value"] = options[CONF_LAUNCH_OPTION]
+        power: dict[str, Any] = {}
+        if options.get(CONF_POWER_ENTITY):
+            power["suggested_value"] = options[CONF_POWER_ENTITY]
         return self.async_show_form(
             step_id="init",
             data_schema=probatio.Schema(
@@ -372,6 +377,10 @@ class JamfinOptionsFlow(OptionsFlowWithReload):
                     probatio.Optional(
                         CONF_LAUNCH_OPTION, description=launch_option
                     ): TextSelector(),
+                    # 0.5.2: turns the TV on before the launch when Jamfin is offline
+                    probatio.Optional(CONF_POWER_ENTITY, description=power): EntitySelector(
+                        EntitySelectorConfig(domain=list(POWER_DOMAINS))
+                    ),
                 }
             ),
         )

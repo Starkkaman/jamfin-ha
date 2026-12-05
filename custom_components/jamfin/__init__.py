@@ -18,12 +18,15 @@ from .api import JamfinApi, JamfinError
 from .client import JamfinClient
 from .const import (
     CONF_APP_VERSION,
+    CONF_CACHED_PROFILES,
+    CONF_CACHED_SERVER,
     CONF_CAPABILITIES,
     CONF_CLIENT_KEY,
     CONF_JAMFIN_ID,
     CONF_LAUNCH_ENTITY,
     CONF_LAUNCH_OPTION,
     CONF_MODEL,
+    CONF_POWER_ENTITY,
     CONF_ZEROCONF_NAME,
     DOMAIN,
     EVENT_JAMFIN,
@@ -32,7 +35,7 @@ from .const import (
     SETUP_FIRST_CONNECT_WAIT,
     ZEROCONF_TYPE,
 )
-from .models import Capabilities, Hello, JamfinState
+from .models import Capabilities, Hello, JamfinState, JellyfinServer
 from .services import async_setup_services
 from .triggers import derive_transitions
 from .views import JamfinArtView
@@ -89,6 +92,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: JamfinConfigEntry) -> bo
     # 0.5.0: start Jamfin with this entity and retry once when it is offline or not in front
     client.launch_entity = entry.options.get(CONF_LAUNCH_ENTITY) or None
     client.launch_option = entry.options.get(CONF_LAUNCH_OPTION) or None
+    # 0.5.2: power the TV on first when Jamfin is offline; serve the last server / profiles
+    client.power_entity = entry.options.get(CONF_POWER_ENTITY) or None
+    client.cached_server = _cached_server(data.get(CONF_CACHED_SERVER))
+    client.cached_profiles = _cached_profiles(data.get(CONF_CACHED_PROFILES))
+    client.on_cache_changed = partial(_async_on_cache_changed, hass, entry)
     client.on_hello = partial(_async_on_hello, hass, entry, device.id)
     client.on_address_changed = partial(_async_on_address_changed, hass, entry)
     client.on_auth_failed = partial(entry.async_start_reauth, hass)
@@ -152,6 +160,39 @@ def _async_on_hello(
         updates[CONF_MODEL] = device.model
     if device.app_version:
         updates[CONF_APP_VERSION] = device.app_version
+    if any(entry.data.get(key) != value for key, value in updates.items()):
+        hass.config_entries.async_update_entry(entry, data={**entry.data, **updates})
+
+
+def _cached_server(raw: Any) -> dict[str, Any] | None:
+    """Return the cached server, only its four known fields."""
+    if not isinstance(raw, dict):
+        return None
+    server = JellyfinServer.from_dict(raw)
+    return server.as_dict() if server is not None else None
+
+
+def _cached_profiles(raw: Any) -> list[dict[str, Any]] | None:
+    """Return the cached profiles, id and name only."""
+    if not isinstance(raw, list):
+        return None
+    profiles = [
+        {"id": p["id"], "name": p.get("name") if isinstance(p.get("name"), str) else None}
+        for p in raw
+        if isinstance(p, dict) and isinstance(p.get("id"), str)
+    ]
+    return profiles or None
+
+
+@callback
+def _async_on_cache_changed(
+    hass: HomeAssistant,
+    entry: JamfinConfigEntry,
+    server: dict[str, Any] | None,
+    profiles: list[dict[str, Any]] | None,
+) -> None:
+    """Persist the last server / profiles (the client calls this only on a change)."""
+    updates = {CONF_CACHED_SERVER: server, CONF_CACHED_PROFILES: profiles}
     if any(entry.data.get(key) != value for key, value in updates.items()):
         hass.config_entries.async_update_entry(entry, data={**entry.data, **updates})
 

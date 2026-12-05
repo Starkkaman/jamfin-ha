@@ -32,6 +32,11 @@ it with `profiles[].id` lower-cased with the dashes removed (0.9.3 refused the d
 `link_account` with an id that isn't one of `profiles` answers the new code `unknown_profile` (0.9.3: `no_profile`);
 `no_profile` keeps meaning "the picker or sign-in is showing" (section 9.2).
 
+**jamfin-ha 0.5.2 note (integration side only; the protocol is unchanged):** Home Assistant caches the last
+`server` and `profiles` (id and name) from the state and keeps showing them while Jamfin is unreachable, with
+`active_profile: null` and a Home Assistant attribute `jamfin_online: false`. An optional power-on entity turns the
+TV on before the launch + retry when Jamfin is offline.
+
 Agreed between the JamFin Agent and the Home Assistant session; additions from Starkkaman (images, colours) included.
 Where this draft decides something the brief left open, it says so under **Decision** with the reason.
 

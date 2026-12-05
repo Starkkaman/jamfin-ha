@@ -22,6 +22,10 @@ CONF_MODEL: Final = "model"
 CONF_APP_VERSION: Final = "app_version"
 CONF_CAPABILITIES: Final = "capabilities"
 CONF_PIN: Final = "pin"
+# 0.5.2: the last Jellyfin server ({id, name, url, addresses}) and profiles ([{id, name}]) the
+# TV reported, served while Jamfin is offline (never a token; no pictures, they need the TV)
+CONF_CACHED_SERVER: Final = "server"
+CONF_CACHED_PROFILES: Final = "profiles"
 
 # Options
 CONF_MEDIA_PLAYER: Final = "media_player"
@@ -32,6 +36,15 @@ CONF_LAUNCH_OPTION: Final = "launch_option"
 LAUNCH_DOMAINS: Final = ("button", "input_button", "select", "input_select", "script")
 # How long a launch may take before the command's own error is raised (seconds)
 LAUNCH_WAIT: Final = 15.0
+# 0.5.2: an entity that powers the TV on, used before the launch when Jamfin is offline
+CONF_POWER_ENTITY: Final = "power_entity"
+POWER_DOMAINS: Final = ("switch", "media_player", "button", "script")
+# How long a switch / media_player may take to report "on" (seconds)
+POWER_WAIT: Final = 20.0
+# A button or script has no state to watch: give the TV this long to boot (seconds)
+POWER_SETTLE: Final = 8.0
+# While the TV boots, try the socket again this often (seconds)
+POWER_POKE_INTERVAL: Final = 2.0
 
 # Home Assistant bus event fired for every Jamfin moment and derived transition
 EVENT_JAMFIN: Final = "jamfin_event"

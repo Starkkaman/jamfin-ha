@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -12,7 +13,7 @@ from homeassistant.helpers.entity import Entity, EntityDescription
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import JamfinCommandError, JamfinNotConnectedError
-from .const import DOMAIN, LAUNCH_WAIT, LOGGER
+from .const import DOMAIN, LAUNCH_WAIT, LOGGER, POWER_POKE_INTERVAL, POWER_SETTLE, POWER_WAIT
 from .models import Capabilities, JamfinState
 
 if TYPE_CHECKING:
@@ -67,13 +68,19 @@ async def async_send_command(
     With a launch entity set (options): when Jamfin is offline or not in front, start it,
     wait for its next hello (or for it to come to the front, max ``LAUNCH_WAIT`` s) and
     send the command once more; otherwise the original error is raised.
+
+    0.5.2: with a power-on entity set and Jamfin offline, turn the TV on first, wait for it,
+    launch (when a launch entity is set) and wait for Jamfin's hello; ``offline`` when the TV
+    does not come on in time.
     """
     try:
         return await _async_send(client, command, args)
     except (JamfinNotConnectedError, JamfinCommandError) as err:
-        if not _launchable(client, err) or not await async_launch(client):
+        if isinstance(err, JamfinNotConnectedError) and client.power_entity is not None:
+            await async_power_on(client)
+        elif not _launchable(client, err) or not await async_launch(client):
             raise _translate(client, command, err) from err
-        LOGGER.debug("%s: Jamfin launched; sending %s again", client.name, command)
+        LOGGER.debug("%s: Jamfin is up; sending %s again", client.name, command)
     try:
         return await _async_send(client, command, args)
     except (JamfinNotConnectedError, JamfinCommandError) as err:
@@ -123,6 +130,93 @@ async def async_launch(client: JamfinClient) -> bool:
         LOGGER.warning("%s: launching Jamfin with %s failed: %s", client.name, entity_id, err)
         return False
     return await client.async_wait_front(LAUNCH_WAIT)
+
+
+_POWER_SERVICES = {
+    "switch": "turn_on",
+    "media_player": "turn_on",
+    "button": "press",
+    "script": "turn_on",
+}
+# A switch / media_player in one of these states is not on yet
+_NOT_ON = frozenset({"off", "standby", "unavailable", "unknown"})
+
+
+async def async_power_on(client: JamfinClient) -> None:
+    """Turn the TV on with the power-on entity, then launch Jamfin and wait for its hello.
+
+    Raises ``offline`` when the TV does not come on (``POWER_WAIT`` s for a switch or
+    media_player to report on) or Jamfin does not answer after it (``LAUNCH_WAIT`` s).
+    """
+    entity_id = client.power_entity
+    assert entity_id is not None
+    hass = client.hass
+    domain = entity_id.split(".", 1)[0]
+    service_name = _POWER_SERVICES.get(domain)
+    if service_name is None:
+        domain, service_name = "homeassistant", "turn_on"
+    client.async_arm_launch()
+    try:
+        await hass.services.async_call(
+            domain, service_name, {"entity_id": entity_id}, blocking=True
+        )
+    except HomeAssistantError as err:
+        LOGGER.warning("%s: turning the TV on with %s failed: %s", client.name, entity_id, err)
+        raise _offline(client) from err
+    # The reconnect backoff may be long by now: keep trying every few seconds while the TV boots
+    poke = hass.async_create_background_task(
+        _async_poke(client), f"jamfin {client.name} power-on reconnect"
+    )
+    try:
+        await _async_wait_up(client, domain, entity_id)
+    finally:
+        poke.cancel()
+
+
+async def _async_poke(client: JamfinClient) -> None:
+    while True:
+        client.async_reconnect_now()
+        await asyncio.sleep(POWER_POKE_INTERVAL)
+
+
+async def _async_wait_up(client: JamfinClient, domain: str, entity_id: str) -> None:
+    """After the power-on call: wait for the TV, launch Jamfin, wait for its hello."""
+    if domain in ("switch", "media_player"):
+        if not await _async_wait_on(client, entity_id, POWER_WAIT):
+            LOGGER.warning("%s: %s did not turn on", client.name, entity_id)
+            raise _offline(client)
+    else:
+        # No state to watch: give the TV time to boot (Jamfin may come up by itself)
+        await client.async_wait_front(POWER_SETTLE)
+    if client.connected:
+        return
+    if client.launch_entity is not None:
+        up = await async_launch(client)
+    else:
+        up = await client.async_wait_front(LAUNCH_WAIT)
+    if not up:
+        raise _offline(client)
+
+
+async def _async_wait_on(client: JamfinClient, entity_id: str, timeout: float) -> bool:
+    """Wait for the entity to report on (or for Jamfin to answer); False on timeout."""
+    try:
+        async with asyncio.timeout(timeout):
+            while True:
+                state = client.hass.states.get(entity_id)
+                if client.connected or (state is not None and state.state not in _NOT_ON):
+                    return True
+                await asyncio.sleep(0.2)
+    except TimeoutError:
+        return False
+
+
+def _offline(client: JamfinClient) -> HomeAssistantError:
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key="offline",
+        translation_placeholders={"name": client.name, "entity": client.power_entity or ""},
+    )
 
 
 def _jamfin_option(state: Any) -> str | None:
@@ -260,8 +354,22 @@ class JamfinEntity(Entity):
         self.async_write_ha_state()
 
 
-def profile_attributes(state: JamfinState, client: JamfinClient) -> dict[str, Any]:
-    """Return the TV's profiles (pictures as HA URLs), the active one, the server (API v1.4)."""
+def profile_attributes(state: JamfinState | None, client: JamfinClient) -> dict[str, Any]:
+    """Return the TV's profiles (pictures as HA URLs), the active one, the server (API v1.4).
+
+    0.5.2: offline (``state`` is ``None``) the last server and profiles the TV reported
+    (id and name; pictures need the TV), no active profile, ``jamfin_online: false``.
+    """
+    if state is None:
+        return {
+            "profiles": [
+                {"id": p["id"], "name": p["name"], "picture": None}
+                for p in client.cached_profiles or ()
+            ],
+            "active_profile": None,
+            "server": dict(client.cached_server) if client.cached_server else None,
+            "jamfin_online": False,
+        }
     active = state.active_profile
     return {
         "profiles": [
@@ -274,4 +382,5 @@ def profile_attributes(state: JamfinState, client: JamfinClient) -> dict[str, An
         ],
         "active_profile": {"id": active.id, "name": active.name} if active is not None else None,
         "server": state.server.as_dict() if state.server is not None else None,
+        "jamfin_online": True,
     }
