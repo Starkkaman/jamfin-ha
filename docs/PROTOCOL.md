@@ -5,6 +5,12 @@ The contract between **Jamfin TV** (the server, running on the TV) and the Home 
 answers folded in the same day (Q2 privacy, Q3 TLS, Q4 background commands, Q5 foreground service, Q11 colours are
 closed, see section 17).
 
+**Security fixes (2026-12-11, next Jamfin TV release; `api_minor` unchanged):** additive for a well-behaved client.
+HTTP requests with an `Origin` header or a public-looking `Host` answer `403 forbidden`, and a `POST` must say
+`Content-Type: application/json` (`415`) (section 3); the pairing lockout counts per source address (section 4.2);
+`link_account` shows the paired client's name and the code, and asks for a private profile only with the new arg
+`allow_private` (section 9.6); `play_item` / `movienight_start` never switch into another private profile (`private`).
+
 **API v1.1 (2026-12-02, Jamfin TV 0.8.6 / beta 0.8.0-beta10.6, jamfin-ha 0.2.0):** additive. `api_minor: 1` in
 `/info` and `hello`; the `library` feature; the commands `browse`, `search`, `play_item` and `movienight_start`
 (section 9.4); the `private` error code; the art proxy also serves pictures `browse` / `search` returned.
@@ -130,6 +136,13 @@ router. Manual host entry (section 5.1 `GET /api/v1/info`) is therefore a first-
 
 - Plain HTTP/1.1 and WebSocket (RFC 6455) on the LAN, no TLS in v1 (decided, section 12; Q3 closed).
 - All bodies are UTF-8 JSON (`Content-Type: application/json`), except art (images).
+- **Browser pages are refused** (2026-12-11), so a web page can't reach the API through the user's browser:
+  - a request with an `Origin` header answers `403` `forbidden`;
+  - the `Host` header must be an IP literal (IPv6 in brackets), a single-label name, or a name under `.local`,
+    `.lan`, `.home`, `.home.arpa`, `.internal` or `.localdomain` (port allowed); anything else answers `403`
+    `forbidden` (DNS rebinding);
+  - a `POST` without `Content-Type: application/json` (parameters such as `charset` allowed) answers `415`
+    `invalid_request`.
 - Field names `snake_case`. Unknown fields MUST be ignored by both sides.
 - **Times** (positions, durations, chapter starts) are **seconds** as JSON numbers with up to 3 decimals
   (`1234.567`). *Decision:* seconds because HA's media_player works in seconds; Jamfin converts from its ms.
@@ -166,6 +179,7 @@ Extra fields depend on the code (`attempts_left`, `retry_after` in seconds).
 | `invalid_pin` | 401 | Wrong PIN; `attempts_left` says how many remain for this pairing. |
 | `not_found` | 404 | Unknown path, pairing id, Jellyfin item, or art not available. |
 | `method_not_allowed` | 405 | |
+| `forbidden` | 403 | 2026-12-11: a browser request (`Origin` header) or a `Host` that isn't the TV's LAN name or address (section 3). |
 | `pairing_in_progress` | 409 | Another pairing is showing its PIN; `retry_after` = seconds until it expires. |
 | `too_many_clients` | 409 | 5 clients are paired; revoke one in Jamfin Settings > Home Assistant. |
 | `not_in_foreground` | 409 | Needs Jamfin on screen (pairing PIN, opening the player from the background). |
@@ -200,10 +214,13 @@ contract (open question Q6).
 - Only **one pairing at a time** TV-wide. A second `start` while a PIN shows answers `pairing_in_progress` with
   `retry_after`. *Decision:* reject instead of replace, so a second requester can't knock the real user's PIN off
   the screen.
-- **Lockout:** 3 cancelled-by-wrong-PIN pairings within 15 min lock pairing for 15 min TV-wide (`rate_limited`,
-  `retry_after`), and the TV says so in Settings > Home Assistant. Plus per source IP: max 5 `start` per 10 min.
-  With 3 tries per PIN and 3 failed pairings per 15 min, a guesser gets at most 9 guesses per 15 min against a
-  1-in-10^6 PIN.
+- **Lockout** (per source address since 2026-12-11; an IPv6 address counts by its /64): 3 cancelled-by-wrong-PIN
+  pairings started from one address within 15 min lock that address for 15 min (`start` and `confirm` answer
+  `rate_limited` with `retry_after`; `/info` shows it `pairing: "locked"`). Other addresses can still pair, so one
+  guessing device can't keep the real client out. 10 failed pairings from any addresses within 15 min still lock
+  pairing for 15 min TV-wide, and the TV says so in Settings > Home Assistant. **BACK** on the TV's PIN keeps the
+  address that started it from starting another pairing for 5 min. Plus per source address: max 5 `start` per 10
+  min. A guesser gets at most 9 guesses per 15 min per address and 30 per 15 min overall against a 1-in-10^6 PIN.
 - **Client key:** 32 bytes from `SecureRandom`, encoded **base64url without padding** (43 characters).
   Returned exactly once, in the `confirm` response.
 - **Storage on the TV:** only `SHA-256(key)` (hex) plus the client record `{client_id, name, instance, created_at,
@@ -1173,7 +1190,9 @@ Jamfin on screen.
 **`play_item` / `movienight_start`** take two more optional args:
 - `profile`: a Jellyfin user id of one of `profiles` (matched without case or dashes, Jamfin TV 0.9.4). Unknown id: `no_profile`. With no profile active it just picks
   that profile; with another one active Jamfin switches to it first, the way the picker does (and waits up to 5 s
-  for the switch).
+  for the switch). A private profile (section 7.7) other than the active one answers `private` (2026-12-11): pick
+  it on the TV. The waits are budgeted so the answer still comes within the 10 s command timeout; a switch that
+  can't finish in time is not started (`timeout`).
 - `force` (bool, default `false`): Jamfin never switches away from another profile's open playback (`player.state`
   `playing` / `paused` / `buffering` / `unknown`; a preview doesn't count) unless `force` is `true`. Otherwise
   `busy_other_profile` with `error.data` `{profile_name, title, position_s}` (`title` `null` for a private profile).
@@ -1181,11 +1200,16 @@ Jamfin on screen.
   `player.state` change, no pre-show, no events). Result `{action: "trailer", id}`; `no_trailer` when there is none.
   Not with `channel` (`invalid_args`); `start` is ignored.
 
-**`link_account {code, profile, requester}`**: asks the TV to approve a Jellyfin **Quick Connect** code for one of
-its profiles, e.g. to sign a Home Assistant user in to Jellyfin. `code`: 4-12 letters/digits; `profile`: a user id
-of `profiles` (matched without case or dashes, Jamfin TV 0.9.4); `requester`: 1-64 characters, shown on the TV.
-- The TV shows "Link Home Assistant user *requester* to *profile name*?" with **Cancel** (focused) and **Link**. The
-  code is not shown.
+**`link_account {code, profile, requester, allow_private?}`**: asks the TV to approve a Jellyfin **Quick Connect**
+code for one of its profiles, e.g. to sign a Home Assistant user in to Jellyfin. `code`: 4-12 letters/digits;
+`profile`: a user id of `profiles` (matched without case or dashes, Jamfin TV 0.9.4); `requester`: 1-64 characters,
+echoed in the `link_account` event (no longer shown on the TV, 2026-12-11: anyone with a key could type any name);
+`allow_private` (bool, default `false`, 2026-12-11).
+- The TV shows "Let *paired client name* sign in to Jellyfin as *profile name*?" and "Only if *paired client name*
+  shows the code *123 456*", with **Cancel** (focused) and **Link**. The client name is the one stored at pairing;
+  the code lets the viewer check it against the Quick Connect screen that asked. A private profile adds
+  "*profile name* is a private profile."
+- A profile with "Tell Home Assistant" off (private) answers `private` unless `allow_private` is `true`.
 - Only **Link** calls `POST /QuickConnect/Authorize?code=` on the server with that profile's own token. The token
   never appears in this API.
 - The result is immediate, `{status: "prompted", timeout_s: 60}`; the outcome comes as the event `link_account`
