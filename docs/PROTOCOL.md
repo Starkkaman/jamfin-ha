@@ -399,8 +399,8 @@ message is one JSON text frame with a `type`. Binary frames are refused (close 1
   },
   "capabilities": {
     "commands": ["play", "pause", "toggle", "stop", "seek", "next_chapter", "previous_chapter",
-                 "skip_segment", "set_audio_track", "set_subtitle_track", "play_media", "go_home",
-                 "browse", "search", "play_item", "movienight_start"],
+                 "skip_segment", "replay_subtitled", "set_audio_track", "set_subtitle_track", "play_media",
+                 "go_home", "browse", "search", "play_item", "movienight_start"],
     "events": ["preshow", "movienight", "movienight_winner", "credits_started", "item_finished",
                "next_up", "chapter_changed", "segment_started"],
     "features": ["images", "colors", "library"]
@@ -1031,7 +1031,7 @@ know the code. `link_account` uses `busy` and `rate_limited` with its own meanin
 All player commands answer `not_playing` without an open player (Jellyfin player, pre-show, or disc after 5b).
 
 **Foreground rule (decided, Q4 closed).** The player commands (`play`, `pause`, `toggle`, `stop`, `seek`,
-`next_chapter`, `previous_chapter`, `skip_segment`, `set_audio_track`, `set_subtitle_track`) work whenever a player
+`next_chapter`, `previous_chapter`, `skip_segment`, `replay_subtitled`, `set_audio_track`, `set_subtitle_track`) work whenever a player
 is up. `play_media` and `go_home` start an activity and therefore only work while Jamfin is **in the foreground**
 (`app.state: foreground`); otherwise they fail with `not_in_foreground` (no `SYSTEM_ALERT_WINDOW` exemption, no
 notification trampoline). State pushes continue while the process lives, foreground or background.
@@ -1046,6 +1046,7 @@ notification trampoline). State pushes continue while the process lives, foregro
 | `next_chapter` | - | `{position, chapter}` | `unsupported` (pre-show) |
 | `previous_chapter` | - | `{position, chapter}` | `unsupported` (pre-show) |
 | `skip_segment` | - | `{skipped, position}` | `not_available` |
+| `replay_subtitled` | - | `{subtitles, position}` | `unsupported` (disc, pre-show), `busy`, `not_available` |
 | `set_audio_track` | `{index}` or `{language}` | `{index, restart}` | `invalid_args`, `not_available`, `unsupported`, `busy` |
 | `set_subtitle_track` | `{index}` or `{language}` or `{off: true}` | `{index, restart}` | as above |
 | `play_media` | `{jellyfin_item_id, start_position?, jellyfin_server_id?}` | `{action}` | `not_found`, `invalid_args`, `no_profile`, `not_in_foreground` |
@@ -1069,6 +1070,15 @@ Details:
   `credits` without a next episode it seeks to the end (`skipped_credits`). In the pre-show it skips the current
   pre-show item (OK there). `{skipped: "intro"|"recap"|"credits"|"preview"|"commercial"|"preshow_item"}`. No segment:
   `not_available`.
+- **`replay_subtitled`** (Jamfin TV 0.11.1 / beta 0.11.0-beta13.1; no API version bump: check
+  `capabilities.commands`): "What did they say?". The same as the TV's REWIND key and the player strip's "Replay" tile
+  in Jamfin's own player. No arguments. Jumps back 12 s and shows subtitles (the profile's subtitle language, else the
+  first text track the stream already has) only until the replayed span is over; then the subtitle state from before
+  comes back. `subtitles`: `subtitled` (shown for the replay) | `already_on` (subtitles were on; they stay as they are)
+  | `no_subtitles` (no text track: a plain 12 s rewind). `position` = seconds after the jump, e.g.
+  `{"subtitles": "subtitled", "position": 1822.0}`. Errors: `unsupported` on a disc or in the pre-show, `busy` while
+  the player is starting, `not_available` when there is nothing to replay. A good fit for a "What did they say?"
+  button entity.
 - **`set_audio_track`**: exactly one of `index` (Jellyfin stream index from `tracks.audio`) or `language` (2- or
   3-letter code; Jamfin picks the best stream in that language with its `TrackRules` order: not commentary, default
   first, channel preference). `{"index": 2}` / `{"language": "ger"}`. On a server transcode the switch restarts the
