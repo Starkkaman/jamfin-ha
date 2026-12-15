@@ -19,10 +19,11 @@ a **trailer**, `jamfin.link_account` asks the TV to **approve a Jellyfin Quick C
 (and the profile sensor) list the **profiles** (with pictures), the active one and the **Jellyfin server**, and an optional **launch
 entity** brings Jamfin up when an action needs it.
 
-**Status: 0.5.3.** Runs against Jamfin TV's local API (v1; the library, play and movie-night start need API v1.1,
+**Status: 0.6.0.** Runs against Jamfin TV's local API (v1; the library, play and movie-night start need API v1.1,
 Jamfin TV 0.8.6 / beta 0.8.0-beta10.6; the movie night sensor and host actions need API v1.2, Jamfin TV 0.9.1 /
 beta 0.9.0-beta11.1; posters, themes, resume points and the intermission need API v1.3, Jamfin TV 0.9.2 / beta
-0.9.0-beta11.2; profiles, trailers and account linking need API v1.4, Jamfin TV 0.9.3 / beta 0.9.0-beta11.3). The
+0.9.0-beta11.2; profiles, trailers and account linking need API v1.4, Jamfin TV 0.9.3 / beta 0.9.0-beta11.3; alerts on the
+TV (`jamfin.notify`) need API v1.5, Jamfin TV 0.12.0 / beta 0.12.0-beta14.0). The
 test suite uses a fake Jamfin server that implements
 [docs/PROTOCOL.md](docs/PROTOCOL.md). Targets Home Assistant
 2026.11; the test suite runs on Home Assistant 2026.10.4 (the newest `pytest-homeassistant-custom-component` build).
