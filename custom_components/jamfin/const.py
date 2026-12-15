@@ -114,6 +114,8 @@ FEATURE_DISC_RELAY: Final = "disc_relay"
 FEATURE_MOVIENIGHT: Final = "movienight"
 # API v1.4 (Jamfin TV 0.9.3): profiles in the state, profile / force / trailer, link_account
 FEATURE_PROFILES: Final = "profiles"
+# API v1.5: notify (Home Assistant's alerts as a card on the TV)
+FEATURE_NOTIFY: Final = "notify"
 
 # HA-proxied pictures (movie night posters, jamfin.browse tiles)
 ART_VIEW_URL: Final = "/api/jamfin/{entry_id}/art/{kind}/{item_id}"

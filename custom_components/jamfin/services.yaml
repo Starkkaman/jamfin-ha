@@ -163,3 +163,42 @@ link_account:
       example: "Ada"
       selector:
         text:
+notify:
+  fields:
+    config_entry_id: *config_entry_id
+    title:
+      required: true
+      example: "Front door"
+      selector:
+        text:
+    message:
+      required: true
+      example: "Someone is at the door"
+      selector:
+        text:
+          multiline: true
+    image_url:
+      required: false
+      example: "http://homeassistant.local:8123/api/camera_proxy/camera.front_door?token=…"
+      selector:
+        text:
+          type: url
+    pause:
+      required: false
+      default: false
+      selector:
+        boolean:
+    urgent:
+      required: false
+      default: false
+      selector:
+        boolean:
+    timeout_s:
+      required: false
+      default: 10
+      selector:
+        number:
+          min: 3
+          max: 120
+          step: 1
+          unit_of_measurement: s

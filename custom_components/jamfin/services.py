@@ -17,7 +17,13 @@ from homeassistant.core import (
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, service
 
-from .const import DOMAIN, FEATURE_PROFILES, MOVIENIGHT_CONTROLS, MOVIENIGHT_RATINGS
+from .const import (
+    DOMAIN,
+    FEATURE_NOTIFY,
+    FEATURE_PROFILES,
+    MOVIENIGHT_CONTROLS,
+    MOVIENIGHT_RATINGS,
+)
 from .entity import async_send_command
 from .models import image_ref
 
@@ -31,6 +37,7 @@ SERVICE_MOVIENIGHT_CONTROL = "movienight_control"
 SERVICE_MOVIENIGHT_TRAILER = "movienight_trailer"
 SERVICE_BROWSE = "browse"
 SERVICE_LINK_ACCOUNT = "link_account"
+SERVICE_NOTIFY = "notify"
 
 ATTR_JELLYFIN_ITEM_ID = "jellyfin_item_id"
 ATTR_START_POSITION = "start_position"
@@ -52,6 +59,13 @@ ATTR_FORCE = "force"
 ATTR_TRAILER = "trailer"
 ATTR_CODE = "code"
 ATTR_REQUESTER = "requester"
+# API v1.5
+ATTR_TITLE = "title"
+ATTR_MESSAGE = "message"
+ATTR_IMAGE_URL = "image_url"
+ATTR_PAUSE = "pause"
+ATTR_URGENT = "urgent"
+ATTR_TIMEOUT = "timeout_s"
 MOVIE_NIGHT_OPTIONS = (
     ATTR_PICKS_PER_PLAYER,
     ATTR_MAX_RATING,
@@ -149,6 +163,29 @@ LINK_ACCOUNT_SCHEMA = probatio.Schema(
         probatio.Required(ATTR_PROFILE): JELLYFIN_ID,
         probatio.Optional(ATTR_REQUESTER): probatio.All(
             cv.string, str.strip, probatio.Length(min=1, max=64)
+        ),
+    }
+)
+NOTIFY_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Required(ATTR_TITLE): probatio.All(
+            cv.string, str.strip, probatio.Length(min=1, max=80)
+        ),
+        probatio.Required(ATTR_MESSAGE): probatio.All(
+            cv.string, str.strip, probatio.Length(min=1, max=300)
+        ),
+        # Fetched by the TV: only from this Home Assistant's host or the Jellyfin server, max 2 MB
+        probatio.Optional(ATTR_IMAGE_URL): probatio.All(
+            cv.string,
+            str.strip,
+            probatio.Match(r"^[Hh][Tt][Tt][Pp][Ss]?://"),
+            probatio.Length(max=2048),
+        ),
+        probatio.Optional(ATTR_PAUSE, default=False): cv.boolean,
+        probatio.Optional(ATTR_URGENT, default=False): cv.boolean,
+        probatio.Optional(ATTR_TIMEOUT, default=10): probatio.All(
+            probatio.Coerce(int), probatio.Range(min=3, max=120)
         ),
     }
 )
@@ -276,6 +313,33 @@ async def _async_link_account(call: ServiceCall) -> ServiceResponse:
     return {"status": data.get("status"), "timeout_s": data.get("timeout_s")}
 
 
+async def _async_notify(call: ServiceCall) -> ServiceResponse:
+    """Show a card top right on the TV over whatever Jamfin shows (API v1.5).
+
+    Never turns the TV on or starts Jamfin: with Jamfin not on screen it fails with
+    not_in_foreground. During movie night the TV stays quiet unless ``urgent``.
+    """
+    client = _entry(call).runtime_data
+    capabilities = client.capabilities
+    if capabilities is not None and FEATURE_NOTIFY not in capabilities.features:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="needs_notify",
+            translation_placeholders={"name": client.name},
+        )
+    args: dict[str, Any] = {
+        ATTR_TITLE: call.data[ATTR_TITLE],
+        ATTR_MESSAGE: call.data[ATTR_MESSAGE],
+        ATTR_PAUSE: call.data[ATTR_PAUSE],
+        ATTR_URGENT: call.data[ATTR_URGENT],
+        ATTR_TIMEOUT: call.data[ATTR_TIMEOUT],
+    }
+    if ATTR_IMAGE_URL in call.data:
+        args[ATTR_IMAGE_URL] = call.data[ATTR_IMAGE_URL]
+    data = await async_send_command(client, "notify", args, wake=False)
+    return {"status": data.get("status"), "id": data.get("id"), "image": data.get("image")}
+
+
 async def _async_movienight_control(call: ServiceCall) -> None:
     await async_send_command(
         _entry(call).runtime_data, "movienight_control", {ATTR_COMMAND: call.data[ATTR_COMMAND]}
@@ -331,5 +395,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_LINK_ACCOUNT,
         _async_link_account,
         schema=LINK_ACCOUNT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_NOTIFY,
+        _async_notify,
+        schema=NOTIFY_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )

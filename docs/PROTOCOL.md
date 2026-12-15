@@ -38,6 +38,10 @@ it with `profiles[].id` lower-cased with the dashes removed (0.9.3 refused the d
 `link_account` with an id that isn't one of `profiles` answers the new code `unknown_profile` (0.9.3: `no_profile`);
 `no_profile` keeps meaning "the picker or sign-in is showing" (section 9.2).
 
+**API v1.5 (2026-12-14, next Jamfin TV release, jamfin-ha branch `t2b-notify`):** additive. `api_minor: 5`; the
+`notify` feature and command (section 9.7): Home Assistant's alerts as a card on the TV; the error code
+`queue_full` (section 9.2).
+
 **jamfin-ha 0.5.2 note (integration side only; the protocol is unchanged):** Home Assistant caches the last
 `server` and `profiles` (id and name) from the state and keeps showing them while Jamfin is unreachable, with
 `active_profile: null` and a Home Assistant attribute `jamfin_online: false`. An optional power-on entity turns the
@@ -411,7 +415,8 @@ message is one JSON text frame with a `type`. Binary frames are refused (close 1
 ```
 
 `capabilities.features` lists optional parts the client may build entities for: `images`, `colors`,
-`disc_relay` (from beta 5b, section 11), `library` (v1.1: `browse` / `search` / `play_item`, section 9.4). A client MUST NOT assume a feature that isn't listed.
+`disc_relay` (from beta 5b, section 11), `library` (v1.1: `browse` / `search` / `play_item`, section 9.4),
+`notify` (v1.5: the `notify` command, section 9.7). A client MUST NOT assume a feature that isn't listed.
 
 ### 6.2 Client → server
 
@@ -1020,11 +1025,13 @@ command within **10 s** (`timeout` otherwise); clients SHOULD time out after 15 
 | `busy_other_profile` | v1.4: another profile's playback is open and `force` isn't `true` (section 9.6). `error.data`: `{profile_name, title, position_s}`; `title` is `null` while that profile is private. |
 | `no_trailer` | v1.4: `play_item` with `trailer: true` and the item has no local trailer. |
 | `unknown_profile` | v1.4 (Jamfin TV 0.9.4): `link_account`'s `profile` is none of `profiles` ("No profile with that id on this TV."). |
+| `queue_full` | v1.5: `notify` while 3 notifications are on screen or waiting (HTTP 409, section 9.7). |
 | `timeout` | Not done within 10 s. |
 | `internal` | Bug. |
 
 v1.4: an error MAY carry `data` (an object) next to `code` and `message`; clients MUST ignore it when they don't
-know the code. `link_account` uses `busy` and `rate_limited` with its own meaning (section 9.6).
+know the code. `link_account` uses `busy` and `rate_limited` with its own meaning (section 9.6), `notify`
+`rate_limited` too (section 9.7).
 
 ### 9.3 Command list (beta 5)
 
@@ -1229,6 +1236,35 @@ echoed in the `link_account` event (no longer shown on the TV, 2026-12-11: anyon
   3 requests in 10 minutes; `retry_after`) and `busy` (something plays, or a prompt already shows); `busy` and
   `rate_limited` are also sent as the event.
 
+### 9.7 Notifications (v1.5)
+
+Offered when `hello.capabilities.features` lists `notify` (and `commands` lists `notify`).
+
+**`notify {title, message, image_url?, pause?, urgent?, timeout_s?}`**: a card top right on the TV, over any
+screen of Jamfin including its player.
+- `title`: 1-80 characters; `message`: 1-300 characters, at most 3 lines. Control characters become spaces, runs
+  of spaces collapse. `pause`, `urgent`: bool, default `false`. `timeout_s`: integer 3-120, default 10.
+  Anything else: `invalid_args`.
+- `image_url` (optional, http(s), at most 2048 characters): a picture on top of the card, **fetched by the TV**
+  under the art proxy's rules: only from the host that sent the command (the client's own address; a host name
+  must resolve to it, and only that address is connected to) or from the Jellyfin server in use (same scheme, host
+  and port as one of `server.addresses`); no redirects, no proxy, `Content-Type: image/*`, at most 2 MB. When the
+  fetch fails or isn't allowed the card shows **without** the picture (`image: false` in the result). The URL is
+  never logged (Home Assistant's camera proxy URLs carry a token).
+- The card: picture, eyebrow "Home Assistant · now" (or "2 min ago" for one that waited), title, message, and a bar
+  running out over `timeout_s`. It isn't focusable: the screen below keeps the remote.
+- `pause: true` pauses Jamfin's player while the card shows (only when it plays; the card then says "Paused · OK to
+  keep watching"; OK plays on and closes the card). When the card times out playback stays paused.
+- Movie night (lobby, vote, show, the pre-show or tonight's film): the TV stays **quiet** unless `urgent: true`:
+  `{status: "quiet", id: null, image: null}`, nothing shown or queued.
+- Queue: at most 3 notifications on screen or waiting, each shown for its own `timeout_s` in arrival order; a 4th
+  answers `queue_full` (409). At most 10 `notify` a minute, whatever became of them: `rate_limited` (429,
+  `retry_after`).
+- Needs Jamfin on screen: `not_in_foreground` otherwise. A client SHOULD NOT start Jamfin or turn the TV on for a
+  notification (jamfin-ha doesn't).
+- Result: `{status: "shown" | "queued" | "quiet", id: "n7" | null, image: true | false | null}` (`image` `null` =
+  none asked).
+
 ---
 
 ## 10. Reconnect and lifecycle rules
@@ -1354,7 +1390,7 @@ Beta 4 (`docs/beta4-ha.md` in Jamfin) connects **out** to HA with a long-lived a
 - The API major is in the path (`/api/v1/`), in TXT `api`, in `/info` (`api`, `api_versions`) and in `hello.api`.
 - **`api_minor`** (in `/info` and `hello`, from Jamfin TV 0.8.6) counts additive revisions of v1: absent = 0, `1` =
   section 9.4, `2` = sections 7.8 and 9.5, `3` = posters, resume points, `movienight_themes` and `intermission`, `4` = profiles, `server` and `link_account`
-(section 9.6).
+(section 9.6), `5` = `notify` (section 9.7).
   Clients still go by `hello.capabilities`, not by the number.
 - **Additive changes stay v1:** new fields, new event types, new commands, new optional args, new enum values, new
   `features`. Clients MUST ignore unknown fields and events and treat unknown enum values as unknown. A client
