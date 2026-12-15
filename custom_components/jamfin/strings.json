@@ -441,6 +441,18 @@
     },
     "needs_profiles": {
       "message": "{name} needs Jamfin TV 0.9.3 or later for {option}."
+    },
+    "notify_queue_full": {
+      "message": "{name} already has 3 notifications on screen or waiting. Try again when one has gone."
+    },
+    "notify_rate_limited": {
+      "message": "{name} took 10 notifications in the last minute. Try again later."
+    },
+    "notify_not_in_foreground": {
+      "message": "Jamfin isn't on screen on {name}, so the notification wasn't shown."
+    },
+    "needs_notify": {
+      "message": "{name} needs a Jamfin TV with notifications (API v1.5) for this action."
     }
   },
   "services": {
@@ -599,6 +611,40 @@
         "requester": {
           "name": "Requester",
           "description": "The name the TV shows. Defaults to the Home Assistant user who called the action."
+        }
+      }
+    },
+    "notify": {
+      "name": "Notify",
+      "description": "Shows a card top right on the TV over whatever Jamfin shows, the player included (API v1.5). Never turns the TV on or starts Jamfin. During movie night the TV stays quiet unless urgent. Up to 3 at a time and 10 a minute.",
+      "fields": {
+        "config_entry_id": {
+          "name": "TV",
+          "description": "The Jamfin TV."
+        },
+        "title": {
+          "name": "Title",
+          "description": "The card's title (up to 80 characters)."
+        },
+        "message": {
+          "name": "Message",
+          "description": "The text under the title (up to 300 characters, 3 lines)."
+        },
+        "image_url": {
+          "name": "Image URL",
+          "description": "A picture on top of the card, fetched by the TV: http(s) from this Home Assistant or the Jellyfin server, up to 2 MB. When it can't be fetched the card shows without it."
+        },
+        "pause": {
+          "name": "Pause",
+          "description": "Pauses what plays in Jamfin while the card shows (\"Paused · OK to keep watching\")."
+        },
+        "urgent": {
+          "name": "Urgent",
+          "description": "Shows the card during movie night too."
+        },
+        "timeout_s": {
+          "name": "Timeout",
+          "description": "How long the card stays on screen (3 to 120 seconds)."
         }
       }
     }

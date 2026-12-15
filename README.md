@@ -133,6 +133,12 @@ All of these are also fired on the bus as `jamfin_event` with `device_id`, `jamf
   `timeout`, `busy`, `rate_limited`, `error`). Refused while something plays and after 3 requests in 10 minutes.
   A refusal includes Jamfin's own message; an id that isn't one of the TV's profiles says "That Jellyfin profile
   isn't signed in on …". Profile ids may be dashed or not, in any case (Jamfin TV 0.9.4+).
+- `jamfin.notify` (API v1.5, returns a response): `config_entry_id`, `title` (up to 80 characters), `message` (up
+  to 300), optional `image_url` (http(s) from this Home Assistant or the Jellyfin server, up to 2 MB, fetched by the
+  TV; e.g. a camera proxy URL), `pause`, `urgent`, `timeout_s` (3-120, default 10). A card top right over whatever
+  Jamfin shows; `pause` pauses playback until OK; quiet during movie night unless `urgent`. Up to 3 on screen or
+  waiting and 10 a minute. Never turns the TV on or starts Jamfin. Returns `{status: "shown" | "queued" | "quiet",
+  id, image}`.
 
 **Launch entity** (option): a button, script, or an app select (for example the Android TV integration's) that
 starts Jamfin. When an action fails because Jamfin isn't on screen or the TV is offline, it is triggered (a select

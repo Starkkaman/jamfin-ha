@@ -107,6 +107,9 @@
     },
     "link_account": {
       "service": "mdi:account-key"
+    },
+    "notify": {
+      "service": "mdi:message-alert"
     }
   }
 }

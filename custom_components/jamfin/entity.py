@@ -52,6 +52,10 @@ _COMMAND_KEYS = {
     ("link_account", "unknown_profile"): "link_unknown_profile",
     # Jamfin TV 0.9.3 answered an unknown link_account profile with no_profile
     ("link_account", "no_profile"): "link_unknown_profile",
+    # API v1.5
+    ("notify", "queue_full"): "notify_queue_full",
+    ("notify", "rate_limited"): "notify_rate_limited",
+    ("notify", "not_in_foreground"): "notify_not_in_foreground",
 }
 # Commands whose every error carries Jamfin's own message (the rest fall back to command_failed)
 _MESSAGE_COMMANDS = frozenset({"link_account"})
@@ -61,7 +65,11 @@ _VALIDATION_CODES = frozenset({"invalid_args", "unknown_command"})
 
 
 async def async_send_command(
-    client: JamfinClient, command: str, args: Mapping[str, Any] | None = None
+    client: JamfinClient,
+    command: str,
+    args: Mapping[str, Any] | None = None,
+    *,
+    wake: bool = True,
 ) -> dict[str, Any]:
     """Send a command; turn protocol errors into translated Home Assistant errors.
 
@@ -72,10 +80,14 @@ async def async_send_command(
     0.5.2: with a power-on entity set and Jamfin offline, turn the TV on first, wait for it,
     launch (when a launch entity is set) and wait for Jamfin's hello; ``offline`` when the TV
     does not come on in time.
+
+    ``wake=False`` (notify): never turns the TV on or starts Jamfin; the error is raised as is.
     """
     try:
         return await _async_send(client, command, args)
     except (JamfinNotConnectedError, JamfinCommandError) as err:
+        if not wake:
+            raise _translate(client, command, err) from err
         if isinstance(err, JamfinNotConnectedError) and client.power_entity is not None:
             await async_power_on(client)
         elif not _launchable(client, err) or not await async_launch(client):
